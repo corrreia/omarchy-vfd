@@ -8,7 +8,7 @@ stdout  one JSON object a line: {"type": "status", ...} {"type": "stats", ...} a
 Only PL-2303 adapters (USB vendor 067b) are opened unless --devices names paths, so it
 never writes to a Zigbee stick or a dev board that happens to be plugged in.
 """
-import argparse, cmath, errno, glob, json, math, operator, os, re, select, signal, socket, struct, subprocess, sys, termios, time, unicodedata
+import argparse, cmath, errno, glob, json, math, operator, os, re, select, signal, socket, struct, subprocess, sys, termios, threading, time, unicodedata
 
 COLS, VENDOR = 20, "067b"
 SWAPS = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
@@ -16,9 +16,13 @@ SWAPS = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "
          "█": "#", "━": "=", "●": "O", "─": "-", "\ue000": ".", **{chr(0xE001 + i): "#" for i in range(24)}}
 
 
+talking = threading.Lock()
+
+
 def say(**message):
     try:
-        print(json.dumps(message), flush=True)
+        with talking:
+            print(json.dumps(message), flush=True)
     except BrokenPipeError:
         sys.exit(0)
 
@@ -232,11 +236,12 @@ def find():
 
 class Spectrum:
     """Twenty bands of whatever is playing, from the sound card's monitor. Runs only while a display shows it."""
-    RATE, SIZE, FPS = 11025, 1024, 10
+    # A short window, so the bars show what is heard now; and they are down again before the next beat.
+    RATE, SIZE, FPS, FALL = 11025, 512, 16, 45
 
     def __init__(self):
         self.proc, self.data, self.retry, self.peak, self.levels = None, b"", 0.0, 1.0, [0.0] * COLS
-        self.next = 0.0
+        self.next = self.drawn = 0.0
         self.window = [0.5 - 0.5 * math.cos(2 * math.pi * i / (self.SIZE - 1)) for i in range(self.SIZE)]
         edges = [50 * 100 ** (i / COLS) * self.SIZE / self.RATE for i in range(COLS + 1)]
         # Treble carries less energy, so it gets a lift.
@@ -258,7 +263,7 @@ class Spectrum:
             try:
                 self.proc = subprocess.Popen(
                     ["parec", "--device=@DEFAULT_MONITOR@", "--rate=%d" % self.RATE, "--channels=1", "--format=s16le",
-                     "--latency-msec=50"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+                     "--latency-msec=15"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
                 os.set_blocking(self.proc.stdout.fileno(), False)
             except OSError:
                 self.retry = time.monotonic() + 30
@@ -287,15 +292,17 @@ class Spectrum:
         bins = list(map(abs, self.fft(list(map(operator.mul, wave, self.window)))))
         found = [max(bins[lo:hi]) * gain for lo, hi, gain in self.bands]
         # Follow the volume, but do not blow silence up into noise.
-        self.peak = max(max(found), self.peak * 0.985, 40000.0)
+        now = time.monotonic()
+        passed, self.drawn = min(0.5, now - self.drawn), now
+        self.peak = max(max(found), self.peak * 0.86 ** passed, 20000.0)
         for i, value in enumerate(found):
             db = 20 * math.log10(max(value, 1.0) / self.peak)
-            self.levels[i] = max(14 * (1 + db / 36), self.levels[i] - 1.6, 0.0)
+            self.levels[i] = max(14 * (1 + db / 36), self.levels[i] - self.FALL * passed, 0.0)
         heights = [min(14, int(level + 0.5)) for level in self.levels]
         return ["".join(LEVELS[max(0, h - 7)] for h in heights), "".join(LEVELS[min(7, h)] for h in heights)]
 
 
-TURNS = {n: [cmath.exp(-2j * math.pi * k / n) for k in range(n // 2)] for n in (2 ** i for i in range(1, 11))}
+TURNS = {n: [cmath.exp(-2j * math.pi * k / n) for k in range(n // 2)] for n in (2 ** i for i in range(1, 10))}
 LEVELS = " ▁▁▄▄▆▆█"  # only one of these needs teaching, and just once, which keeps the frames small
 
 
@@ -370,6 +377,15 @@ class Agents:
         return found[:32]
 
 
+def regularly(seconds, work):
+    """On a thread of its own: nvidia-smi can take its time, and the bars must not wait for it."""
+    def loop():
+        while True:
+            work()
+            time.sleep(seconds)
+    threading.Thread(target=loop, daemon=True).start()
+
+
 class Stats:
     def __init__(self):
         self.last = None
@@ -433,10 +449,10 @@ def main():
     args = ap.parse_args()
     wanted = [p.strip() for p in args.devices.split(",") if p.strip()][:2]
     protocol = Protocol(args.protocol, args.encoding)
-    stats, displays, errors, frame, pending = Stats(), {}, {}, None, b""
-    spectrum, bars, agents = Spectrum(), ["", ""], Agents()
-    next_scan = next_stats = next_agents = 0.0
-    last_status = last_agents = None
+    displays, errors, frame, pending = {}, {}, None, b""
+    spectrum, bars, stats, agents, last_agents = Spectrum(), ["", ""], Stats(), Agents(), None
+    next_scan = 0.0
+    last_status = None
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
     def paint():
@@ -455,6 +471,15 @@ def main():
                 display.close()
                 del displays[path]
 
+    def look():
+        nonlocal last_agents
+        found = agents.read()
+        if found != last_agents:
+            last_agents = found
+            say(type="agents", agents=found)
+
+    regularly(2, lambda: say(type="stats", **stats.read()))
+    regularly(1, look)
     order = []
     try:
         while True:
@@ -474,22 +499,16 @@ def main():
                         code = e.errno if isinstance(e, OSError) else None
                         errors[path] = "permission" if code == errno.EACCES else "missing" if code == errno.ENOENT else str(e)
                 paint()
-            if now >= next_stats:
-                next_stats = now + 2
-                say(type="stats", **stats.read())
-            if now >= next_agents:
-                next_agents = now + 1
-                found = agents.read()
-                if found != last_agents:
-                    last_agents = found
-                    say(type="agents", agents=found)
             status = [{"path": p, "ok": p in displays, "error": errors.get(p, "")} for p in order]
             if status != last_status:
                 last_status = status
                 say(type="status", displays=status)
             listening = bool(frame) and "spectrum" in (frame.get("screens") or [])
             spectrum.run(listening)
-            if listening and now >= spectrum.next:
+            # Worked out only once the display can take it, so that it never gets a picture that has been lying about.
+            ready_at = min([d.free for p, d in displays.items() if frame and p in order
+                            and order.index(p) < len(frame.get("screens") or []) and frame["screens"][order.index(p)] == "spectrum"] or [0.0])
+            if listening and now >= max(spectrum.next, ready_at):
                 spectrum.next = now + 1 / spectrum.FPS
                 if spectrum.proc:
                     spectrum.feed()
@@ -500,7 +519,7 @@ def main():
                 paint()
             if any(d.waiting and time.monotonic() >= d.free for d in displays.values()):
                 paint()
-            due = [next_scan, next_stats, next_agents] + ([spectrum.next] if listening else []) \
+            due = [next_scan] + ([max(spectrum.next, ready_at)] if listening else []) \
                 + [d.free for d in displays.values() if d.waiting]
             wait = max(0.0, min(due) - time.monotonic())
             ready, _, _ = select.select([0], [], [], wait)
