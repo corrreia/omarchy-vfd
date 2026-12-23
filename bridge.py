@@ -8,7 +8,7 @@ stdout  one JSON object a line: {"type": "status", ...} {"type": "stats", ...} a
 Only PL-2303 adapters (USB vendor 067b) are opened unless --devices names paths, so it
 never writes to a Zigbee stick or a dev board that happens to be plugged in.
 """
-import argparse, cmath, errno, fcntl, glob, json, math, operator, os, re, select, signal, socket, struct, subprocess, sys, termios, time, unicodedata
+import argparse, cmath, errno, glob, json, math, operator, os, re, select, signal, socket, struct, subprocess, sys, termios, time, unicodedata
 
 COLS, VENDOR = 20, "067b"
 SWAPS = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
@@ -50,6 +50,8 @@ def cell(char, tables):
         return None, ord(char)
     if ord(char) < 0xA0:
         return None, 0x20
+    if tables and char == "▁":
+        return None, 0x5F  # the built-in underscore is that same bottom row, and needs no teaching
     if tables and char in GLYPHS:
         return "own", char
     for number, name in tables:
@@ -100,7 +102,15 @@ class Protocol:
         if self.cd:
             return b"".join(b"\x1bQ" + b"AB"[row:row + 1] + bytes(c for _, c in after[row]) + b"\r"
                             for row in (0, 1) if not before or before[row] != after[row]), None
+        def plain(row, x):
+            return after[row][x][0] in (None, TABLES[0][0])
+
         changed = [(row, x) for row in (0, 1) for x in range(COLS) if not before or before[row][x] != after[row][x]]
+        # Moving takes four bytes, so a short gap is cheaper to draw again than to jump.
+        for (row, x), (other, y) in list(zip(changed, changed[1:])):
+            if row == other and 1 < y - x <= 4 and all(plain(row, z) for z in range(x, y + 1)):
+                changed += [(row, z) for z in range(x + 1, y)]
+        changed.sort()
         out, table, last, own = bytearray(), TABLES[0][0], None, {}
 
         def move(row, x):
@@ -136,9 +146,14 @@ class Protocol:
 
 
 class Display:
+    # Bytes a second it is trusted with. The line carries 960, but nothing says when the display falls behind (no
+    # handshake, and the adapter's own buffer is invisible from here), so there is slack for it to catch up in.
+    PACE = 640
+
     def __init__(self, path, protocol, speed):
         self.path, self.protocol, self.shown, self.level, self.taught = path, protocol, None, None, None
         self.redraw = time.monotonic() + 15
+        self.free, self.waiting = 0.0, False  # when it will have dealt with what was sent
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
             attrs = termios.tcgetattr(self.fd)
@@ -147,11 +162,13 @@ class Display:
             attrs[4] = attrs[5] = getattr(termios, "B%d" % speed)
             termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
             self.write(protocol.start())
+            self.free += 0.3  # a reset takes it a moment
         except Exception:
             os.close(self.fd)
             raise
 
     def write(self, data):
+        self.free = max(self.free, time.monotonic()) + len(data) / self.PACE
         deadline = time.monotonic() + 1
         while data:
             _, ready, _ = select.select([], [self.fd], [], max(0, deadline - time.monotonic()))
@@ -159,14 +176,11 @@ class Display:
                 raise OSError(errno.ETIMEDOUT, "display stopped accepting data")
             data = data[os.write(self.fd, data):]
 
-    def busy(self):
-        """Still sending? At 9600 baud a fast picture would otherwise fall further and further behind."""
-        try:
-            return struct.unpack("i", fcntl.ioctl(self.fd, termios.TIOCOUTQ, b"\0" * 4))[0] > 24
-        except OSError:
-            return False
-
     def show(self, lines, level):
+        """Draws, or leaves it for later when it is still busy: the newest picture then goes, not a queue of old ones."""
+        self.waiting = time.monotonic() < self.free
+        if self.waiting:
+            return
         # A full redraw now and then puts right whatever a knock or a glitch did to the picture.
         if time.monotonic() >= self.redraw:
             self.redraw = time.monotonic() + 15
@@ -282,7 +296,7 @@ class Spectrum:
 
 
 TURNS = {n: [cmath.exp(-2j * math.pi * k / n) for k in range(n // 2)] for n in (2 ** i for i in range(1, 11))}
-LEVELS = " ▂▂▄▄▆▆█"  # only two of these need teaching, which keeps the frames coming at 9600 baud
+LEVELS = " ▁▁▄▄▆▆█"  # only one of these needs teaching, and just once, which keeps the frames small
 
 
 class Agents:
@@ -435,8 +449,7 @@ def main():
                 continue
             try:
                 lines = screens[index] if index < len(screens) else ["", ""]
-                if lines != "spectrum" or not display.busy():
-                    display.show(bars if lines == "spectrum" else lines, level)
+                display.show(bars if lines == "spectrum" else lines, level)
             except (OSError, termios.error) as e:
                 errors[path] = os.strerror(e.errno) if getattr(e, "errno", None) else str(e)
                 display.close()
@@ -485,7 +498,10 @@ def main():
                     bars = [" " * COLS, "▁" * COLS]
                 say(type="bars", rows=bars)
                 paint()
-            due = [next_scan, next_stats, next_agents] + ([spectrum.next] if listening else [])
+            if any(d.waiting and time.monotonic() >= d.free for d in displays.values()):
+                paint()
+            due = [next_scan, next_stats, next_agents] + ([spectrum.next] if listening else []) \
+                + [d.free for d in displays.values() if d.waiting]
             wait = max(0.0, min(due) - time.monotonic())
             ready, _, _ = select.select([0], [], [], wait)
             if ready:

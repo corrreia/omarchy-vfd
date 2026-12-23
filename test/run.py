@@ -38,7 +38,7 @@ for proto in ("epson", "cd5220"):
     def frame(s, n): p.stdin.write((json.dumps({"screens": s, "brightness": n}) + "\n").encode()); p.stdin.flush()
     pt = proto == "epson"
     frame([["16:04:32", "TERÇA 23 MARÇO"], ["Ação – “olá” 日", "█▌♪▀■─ ãõÃÕ Åø ▁╭"]], 4)
-    want = [["16:04:32", "TERÇA 23 MARÇO"], ['Ação - "olá" ?', "█▌♪▀■─ ãõÃÕ Åø ▁╭"]] if pt else [["16:04:32", "TERCA 23 MARCO"], ['Acao - "ola" ?', None]]
+    want = [["16:04:32", "TERÇA 23 MARÇO"], ['Ação - "olá" ?', "█▌♪▀■─ ãõÃÕ Åø _╭"]] if pt else [["16:04:32", "TERCA 23 MARCO"], ['Acao - "ola" ?', None]]
     for fake, lines in zip((a, b), want):
         got = fake.pump()
         for g, w in zip(got, lines): assert w is None or g == w.ljust(20), (g, w)
@@ -46,7 +46,13 @@ for proto in ("epson", "cd5220"):
     n = len(a.buf); frame([["16:04:33", "TERÇA 23 MARÇO"], ["", ""]], 4); a.pump(); assert 0 < len(a.buf) - n <= 24, "only the changed line is sent"
     frame([["\x1b@\x0c bad", ""], ["", ""]], 1); assert a.pump()[0] == " @  bad".ljust(20), "control characters never reach the display"
     if pt:  # far more shapes than the one it remembers
-        many = "".join(names[v] for v in list(names)[:40]); frame([[many[:20], many[20:]], ["", ""]], 1); assert a.pump(.8) == [many[:20], many[20:]]
+        many = "".join(names[v] for v in list(names)[:40]); frame([[many[:20], many[20:]], ["", ""]], 1); assert a.pump(1.2) == [many[:20].replace("▁", "_"), many[20:].replace("▁", "_")]
+        # A flood: no more is sent than the display can take in, and the newest picture is not stuck behind old ones.
+        n = len(a.buf); began = time.time()
+        for i in range(60): frame([[("%02d" % i) * 10, ("%02d" % (99 - i)) * 10], ["", ""]], 1); time.sleep(.02)
+        a.pump(.05); spent = time.time() - began; sent = len(a.buf) - n
+        assert sent <= bridge.Display.PACE * spent + 60, ("sent", sent, "in", spent)
+        assert a.pump(.15) == ["59" * 10, "40" * 10], "the last one, within a fifth of a second"
     p.stdin.close(); p.wait(5); assert a.pump() == [" " * 20] * 2, "cleared on exit"
     out = [json.loads(l) for l in p.stdout.read().decode().splitlines()]
     assert [d["ok"] for d in next(m for m in out if m["type"] == "status")["displays"]] == [True, True]

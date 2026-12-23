@@ -16,6 +16,10 @@ Found by trying things on two real ones: 20x2 characters of 5x7 dots, board mark
 | `1F 40` | Self test |
 | `1B 74 n` | Character table: 0 cp437, 3 cp860 (has ã and õ), 4 cp863, 5 cp865. 2 is taken to be cp850. One line can mix them |
 
+## Speed
+
+The line carries 960 bytes a second, and nothing tells you when the display falls behind: there is no handshake, and the USB adapter keeps a buffer of its own. Keep it busy and it answers late. `bridge.py` sends at most 640 bytes a second, only the characters that changed, and always the newest picture instead of a queue of old ones.
+
 ## Your own characters
 
     1B 26 01 n n 05 c1 c2 c3 c4 c5     teach the character with code n
