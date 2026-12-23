@@ -52,23 +52,6 @@ BarWidget {
   })
   function icon(name) { return icons[name] ? String.fromCodePoint(icons[name]) : "" }
 
-  // A display holds one mode, or several that take turns: "clock,weather".
-  property var turning: ({ top: false, bottom: false })
-  function chosen(display) { return String(value(display)).split(",") }
-  function rotating(display) { return turning[display] || chosen(display).length > 1 }
-  function pick(display, mode) {
-    if (!rotating(display)) return save(display, mode)
-    var list = chosen(display), at = list.indexOf(mode)
-    if (at < 0) list.push(mode)
-    else if (list.length > 1) list.splice(at, 1)
-    save(display, list.join(","))
-  }
-  function setRotating(display, on) {
-    var next = { top: turning.top, bottom: turning.bottom }
-    next[display] = on
-    turning = next
-    if (!on) save(display, chosen(display)[0])
-  }
   function says(event) { return String(value("events")).split(",").indexOf(event) >= 0 }
   function flip(event) { flipIn("events", event) }
   function flipIn(key, event) {
@@ -305,33 +288,10 @@ BarWidget {
                   visible: modelData !== "command" || String(root.value("command")) !== ""
                   glyph: modelData
                   text: strings.t("mode." + modelData)
-                  selected: root.chosen(root.tab).indexOf(modelData) >= 0
-                  onClicked: root.pick(root.tab, modelData)
+                  selected: root.value(root.tab) === modelData
+                  onClicked: root.save(root.tab, modelData)
                 }
               }
-            }
-          }
-        }
-        PanelSeparator { width: parent.width; foreground: Commons.Color.popups.text }
-        Setting {
-          label: strings.t("rotate")
-          ToggleSwitch {
-            checked: root.rotating(root.tab)
-            foreground: Commons.Color.popups.text
-            onToggled: root.setRotating(root.tab, !checked)
-          }
-        }
-        Hint { visible: root.rotating(root.tab) && root.chosen(root.tab).length < 2; text: strings.t("rotate.hint") }
-        Setting {
-          visible: root.rotating(root.tab)
-          label: strings.t("every")
-          Repeater {
-            model: [5, 10, 20, 60]
-            Choice {
-              required property int modelData
-              text: strings.t("seconds").arg(modelData)
-              selected: Number(root.value("rotateSeconds")) === modelData
-              onClicked: root.save("rotateSeconds", modelData)
             }
           }
         }
@@ -347,7 +307,7 @@ BarWidget {
           width: parent.width
           spacing: Style.space(6)
           Repeater {
-            model: ["media", "spectrum", "agents", "limits", "system", "network", "weather", "reminder", "omarchy", "command"]
+            model: ["clock", "media", "spectrum", "agents", "limits", "system", "network", "weather", "reminder", "omarchy", "command"]
             Tile {
               required property string modelData
               visible: modelData !== "command" || String(root.value("command")) !== ""
@@ -372,7 +332,7 @@ BarWidget {
           }
         }
         Hint {
-          visible: root.chosen("top").indexOf("auto") < 0 && root.chosen("bottom").indexOf("auto") < 0
+          visible: root.value("top") !== "auto" && root.value("bottom") !== "auto"
           width: parent.width
           text: strings.t("auto.unused")
         }

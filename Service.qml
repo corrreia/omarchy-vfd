@@ -18,12 +18,13 @@ Item {
   property bool sessionLocked: false
 
   readonly property var defaults: ({
-    enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,song,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true,
+    enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "clock,media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,song,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true,
     musicBar: "wave", idleMinutes: 10,
     command: "", commandSeconds: 30, protocol: "epson", encoding: "auto", devices: ""
   })
   function setting(key) {
     var value = settings ? settings[key] : undefined
+    if ((key === "top" || key === "bottom") && String(value).indexOf(",") >= 0) return "auto"   // lists, from before Auto did this
     return value === undefined || value === null ? defaults[key] : value
   }
 
@@ -85,7 +86,7 @@ Item {
   property var traffic: []       // { down, up }, newest last
   readonly property var smart: String(setting("smart")).split(",")
   readonly property var pages: {
-    var list = (String(setting("top")) + "," + String(setting("bottom"))).split(",")
+    var list = [String(setting("top")), String(setting("bottom"))]
     return list.indexOf("auto") >= 0 ? list.concat(smart) : list
   }
   function says(event) { return String(setting("events")).split(",").indexOf(event) >= 0 }
@@ -247,7 +248,7 @@ Item {
                     limit: omarchy.limits.reduce(function(most, l) { return Math.max(most, l.percent) }, 0),
                     agentsBusy: agents.some(function(a) { return a.state === "working" || a.state === "blocked" }) }
       var every = Math.max(3, Number(setting("rotateSeconds")) || 10), seconds = now.getTime() / 1000
-      var modes = Vfd.pair(setting("top"), setting("bottom"), state, seconds, every)
+      var modes = Vfd.pair(String(setting("top")), String(setting("bottom")), state)
       var began = whatBegan(state)
       // The bottom one chooses first, unless it is fixed: it is where things happen.
       for (var n = 1; n >= 0; n--)

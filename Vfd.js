@@ -238,6 +238,7 @@ function interest(s) {
   if (s.hasWeather) add("weather", 1.2, s.rain >= 60 ? 300 : 900)
   if (s.hasLimits) add("limits", 0.8, s.limit >= 75 ? 240 : 1200)
   if (s.updates) add("omarchy", 0.6, 3600)
+  add("clock", 0.7, 300)
   return list
 }
 // What an "auto" display shows. slot remembers between calls: { mode, until }; seen, shared by both: { mode: when }.
@@ -258,25 +259,20 @@ function pick(slot, seen, state, allowed, taken, jump, now, base) {
     return (seen[a.mode] === undefined ? -1 : seen[a.mode]) - (seen[b.mode] === undefined ? -1 : seen[b.mode]) || pool.indexOf(a) - pool.indexOf(b)
   })[0]
   // Nothing new to say: rest on something that is good to have there anyway.
-  if (!next) next = { mode: may("system") ? "system" : topic(taken) !== "clock" ? "clock" : "off", share: 0.5 }
+  if (!next) next = { share: 0.7, mode: ["system", "clock"].filter(may).sort(function(a, b) { return (seen[a] || 0) - (seen[b] || 0) })[0]
+      || (topic(taken) !== "clock" ? "clock" : "off") }
   slot.mode = next.mode
   slot.until = now + base * next.share
   seen[next.mode] = now
   return next.mode
 }
 
-// "clock,weather" takes turns, passing over what has nothing to say.
-function turn(setting, state, seconds, every, taken) {
-  var list = String(setting).split(",").filter(function(m) { return MODES.indexOf(m) >= 0 })
-  if (list.length < 2) return resolve(list[0] || "auto", state)
-  var ready = list.filter(function(m) { return resolve(m, state) === m && (!taken || topic(m) !== topic(taken)) })
-  return resolve(ready.length ? ready[Math.floor(seconds / every) % ready.length] : list[0], state)
-}
-// Both displays, [top, bottom]. Where they would say the same, the one that was not asked for exactly that gives way.
-function pair(top, bottom, state, seconds, every) {
-  var b = turn(bottom, state, seconds, every), t = turn(top, state, seconds, every, b === "auto" ? "" : b)
+// Both displays, [top, bottom], each fixed or "auto". Where they would say the same, the one that was not asked for
+// exactly that gives way.
+function pair(top, bottom, state) {
+  var t = resolve(top, state), b = resolve(bottom, state)
   if (t === "auto" || t === "off" || topic(t) !== topic(b)) return [t, b]
-  return String(top) === t ? [t, "auto"] : ["auto", b]
+  return top === t ? [t, "auto"] : ["auto", b]
 }
 
 // One line of `busctl --json=short monitor`: [app, summary], or null for anything else.
