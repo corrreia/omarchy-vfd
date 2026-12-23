@@ -2,6 +2,8 @@ import QtQuick
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Mpris
+import Quickshell.Services.Pipewire
+import Quickshell.Hyprland
 import qs.Commons as Commons
 import "Vfd.js" as Vfd
 
@@ -16,7 +18,7 @@ Item {
   property bool sessionLocked: false
 
   readonly property var defaults: ({
-    top: "clock", bottom: "auto", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true,
+    enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, events: "volume,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true,
     musicBar: "wave", idleMinutes: 10,
     command: "", commandSeconds: 30, protocol: "epson", encoding: "auto", devices: ""
   })
@@ -63,6 +65,14 @@ Item {
     return paused
   }
 
+  readonly property string mediaKind: {
+    if (!player) return "music"
+    var data = player.metadata || {}, list = ToplevelManager.toplevels ? ToplevelManager.toplevels.values : [], titles = []
+    for (var i = 0; i < list.length; i++) titles.push(list[i].title)
+    return Vfd.mediaKind({ app: [player.identity, player.desktopEntry, player.dbusName].join(" "), url: data["xesam:url"], id: data["mpris:trackid"],
+                           title: player.trackTitle, album: player.trackAlbum || data["xesam:album"] }, titles)
+  }
+
   // Ticks since this text first showed, so a new song scrolls from its beginning.
   property var laps: ({})
   function lap(slot, text) {
@@ -70,10 +80,101 @@ Item {
     return tick - laps[slot].from
   }
 
-  function screenFor(mode, state, now) {
-    switch (Vfd.resolve(mode, state)) {
+  // ---------------------------------------------------------------- what Omarchy reports, from watch.py
+  property var omarchy: ({ limits: [], reminders: [], theme: "", recording: 0, awake: false, hooks: false })
+  property var traffic: []       // { down, up }, newest last
+  readonly property var pages: (String(setting("top")) + "," + String(setting("bottom"))).split(",")
+  function says(event) { return String(setting("events")).split(",").indexOf(event) >= 0 }
+  function words(keys) {
+    var out = {}
+    for (var key in keys) out[key] = strings.t(keys[key])
+    return out
+  }
+
+  function updateOmarchy(next) {
+    var was = omarchy
+    if (next.network) traffic = traffic.concat([next.network]).slice(-13)
+    omarchy = next
+    if (!seenOmarchy) { seenOmarchy = true; return }
+    var now = Date.now() / 1000
+    if (says("theme") && next.theme && next.theme !== was.theme)
+      flash("theme", [strings.t("event.theme"), next.theme.replace(/-/g, " ").toUpperCase()], 4)
+    if (says("recording") && !!next.recording !== !!was.recording)
+      flash("recording", next.recording ? ["◉ REC", strings.t("event.recording")] : [strings.t("event.recorded"), Vfd.time(now - was.recording)], 4)
+    if (says("system") && next.awake !== was.awake) flash("awake", [strings.t(next.awake ? "event.awake" : "event.sleepy"), ""], 3)
+    if (says("system") && next.updates && !was.updates) flash("updates", ["OMARCHY", strings.t("event.updates")], 8)
+    if (says("limits")) next.limits.forEach(function(l) {
+      var old = was.limits.filter(function(o) { return o.name === l.name && o.span === l.span })[0]
+      if (old && old.percent < 90 && l.percent >= 90) flash("limits", ["⚠ " + l.name.toUpperCase() + " " + l.span, strings.t("event.limit").arg(l.percent)], 10)
+    })
+    // One that has gone was either due just now or cleared before its time.
+    if (says("reminder")) was.reminders.forEach(function(r) {
+      if (r.at <= now + 2 && r.at > now - 30 && !next.reminders.some(function(n) { return n.at === r.at && n.text === r.text }))
+        flash("reminder", ["◔ " + strings.t("event.reminder"), r.text || strings.t("event.timeUp")], 30)
+    })
+  }
+  property bool seenOmarchy: false
+
+  readonly property var needs: {
+    var list = []
+    if (pages.indexOf("weather") >= 0) list.push("weather")
+    if (pages.indexOf("network") >= 0) list.push("network")
+    if (pages.indexOf("omarchy") >= 0) list.push("machine")
+    if (pages.indexOf("omarchy") >= 0 || says("system")) list.push("updates")
+    return list
+  }
+  readonly property string wanted: JSON.stringify({ want: needs, lang: String(Commons.I18n.formatLocale).slice(0, 2) })
+  onWantedChanged: if (watch.running) watch.write(wanted + "\n")
+  Process {
+    id: watch
+    command: ["python3", root.here("watch.py")]
+    running: !watchRetry.running
+    stdinEnabled: true
+    stdout: SplitParser { onRead: function(line) { try { root.updateOmarchy(JSON.parse(line)) } catch (e) { console.warn("vfd:", e) } } }
+    onStarted: write(root.wanted + "\n")
+    onExited: watchRetry.start()
+  }
+  Timer { id: watchRetry; interval: 5000 }
+
+  // The volume, live while it is being turned. A new output only sets where to start from.
+  readonly property var sink: Pipewire.defaultAudioSink
+  readonly property real volume: sink && sink.audio && !isNaN(sink.audio.volume) ? sink.audio.volume : -1
+  readonly property bool muted: !!(sink && sink.audio && sink.audio.muted)
+  readonly property string volumeKey: volume < 0 ? "" : Math.round(volume * 100) + (muted ? "m" : "")
+  property var heard: ({ sink: null, key: "" })
+  PwObjectTracker { objects: root.sink ? [root.sink] : [] }
+  onVolumeKeyChanged: {
+    var before = heard
+    heard = { sink: sink, key: volumeKey }
+    if (volumeKey && before.key && before.sink === sink && says("volume"))
+      flash("volume", Vfd.volume(volume, muted, words({ volume: "event.volume", muted: "event.muted" })), 2)
+  }
+
+  readonly property string workspace: Hyprland.focusedWorkspace ? String(Hyprland.focusedWorkspace.name) : ""
+  property string wasWorkspace: ""
+  onWorkspaceChanged: {
+    if (workspace && wasWorkspace && says("workspace")) flash("workspace", [strings.t("event.workspace"), "▣ " + workspace], 2)
+    wasWorkspace = workspace
+  }
+
+  // For the hooks Omarchy runs; hook.sh passes them on.
+  function hook(name, detail) {
+    if (!says("system") || ["post-boot", "post-update", "font-set", "battery-low"].indexOf(name) < 0) return
+    flash("hook", [strings.t("hook." + name), Vfd.clean(detail).slice(0, 40) + (name === "battery-low" && detail ? "%" : "")], 8)
+  }
+  function setHooks(on) {
+    hooksProc.command = ["bash", "-c", on
+      ? "t=$(mktemp -d) && cp -- \"$1\" \"$t/vfd\" && for h in post-boot post-update font-set battery-low; do omarchy-hook-install $h \"$t/vfd\"; done; rm -r -- \"$t\""
+      : "cd ~/.config/omarchy/hooks && rm -f post-boot.d/vfd post-update.d/vfd font-set.d/vfd battery-low.d/vfd", "vfd", here("hook.sh")]
+    hooksProc.running = true
+  }
+  Process { id: hooksProc; onExited: watch.running = false }   // comes back and looks again
+
+  function screenFor(mode, now) {
+    switch (mode) {
     case "off": return Vfd.blank()
     case "media": return Vfd.media({
+        kind: mediaKind,
         title: player.trackTitle, artist: player.trackArtist, playing: player.isPlaying, style: setting("musicBar"),
         position: player.positionSupported ? player.position : 0,
         length: player.lengthSupported ? player.length : 0
@@ -81,12 +182,25 @@ Item {
     case "spectrum": return bars
     case "system": return Vfd.system(stats)
     case "graph": return Vfd.graph("CPU", history)
+    case "network": return Vfd.network(traffic)
+    case "omarchy": return Vfd.omarchy(omarchy.machine || { version: "", minutes: 0, disk: 0 }, omarchy.updates === true,
+        words({ up: "machine.up", disk: "machine.disk", updates: "event.updates" }), tick)
+    case "window":
+      var top = ToplevelManager.activeToplevel, title = top ? String(top.title || "") : ""
+      return Vfd.windowed(workspace, top ? top.appId : "", title, lap("window", title))
+    case "weather": return Vfd.weather(omarchy.weather, now.getHours() < 7 || now.getHours() >= 20, tick)
+    case "reminder":
+      var r = omarchy.reminders[0]
+      return Vfd.reminder(r, strings.t("event.reminder"), Qt.formatTime(new Date(r.at * 1000), "HH:mm"), lap("reminder", r.at + r.text), now.getTime())
+    case "limits": return Vfd.limits(omarchy.limits, tick, now.getTime())
     case "agents": return Vfd.agents(agents, { none: strings.t("agent.none"), blocked: strings.t("agent.blocked"),
         done: strings.t("agent.done"), idle: strings.t("agent.idle") }, tick, now.getTime())
     case "bigclock": return Vfd.bigclock(Qt.formatTime(now, "HH:mm"), now.getSeconds() % 2 === 0)
     case "command": return Vfd.text(commandLines, lap("command", commandLines.join()))
     default:
       var locale = Qt.locale(Commons.I18n.formatLocale)
+      if (omarchy.recording && !sessionLocked && says("recording"))
+        return [Vfd.center(Qt.formatTime(now, "HH:mm:ss")), Vfd.center((tick % 4 < 2 ? "◉" : " ") + " REC " + Vfd.time(now.getTime() / 1000 - omarchy.recording))]
       return Vfd.clock(Qt.formatTime(now, "HH:mm:ss"), locale.standaloneDayName(now.getDay(), Locale.LongFormat),
                        now.getDate(), locale.standaloneMonthName(now.getMonth(), Locale.LongFormat))
     }
@@ -94,33 +208,37 @@ Item {
 
   function render() {
     tick++
-    var now = new Date(), next
+    var now = new Date(), next, live = [false, false]
     // Nobody at the desk: an agent that has waited ten minutes stops lighting the display.
     var asking = idle ? waiting.filter(function(a) { return now.getTime() / 1000 - a.since < 600 }) : waiting
     var asker = asking.length ? asking[Math.floor(tick / 60) % asking.length] : null
     var alarm = asker ? Vfd.needs(setting("agentQuestion") ? asker : { name: asker.name }, strings.t("agent.needs"), lap("needs", asker.key + asker.asks)) : null
     if (banner && now.getTime() > banner.until) banner = null
     if (identifying) next = [Vfd.text(["TOP", "1"], 0), Vfd.text(["BOTTOM", "2"], 0)]
-    else if (sessionLocked) next = [screenFor(setting("top") === "bigclock" ? "bigclock" : "clock", {}, now), Vfd.blank()]   // nothing private on a locked desk
+    else if (!setting("enabled")) next = [Vfd.blank(), Vfd.blank()]
+    else if (sessionLocked) next = [screenFor(setting("top") === "bigclock" ? "bigclock" : "clock", now), Vfd.blank()]   // nothing private on a locked desk
     else if (idle && !banner) next = [Vfd.blank(), alarm || Vfd.blank()]
     else {
       var state = { playing: !!(player && player.isPlaying), hasMedia: !!player, hasCommand: commandLines.length > 0,
+                    hasWeather: !!omarchy.weather, hasLimits: omarchy.limits.length > 0, hasReminder: omarchy.reminders.length > 0 && omarchy.reminders[0].at * 1000 > now.getTime(),
+                    reminderSoon: omarchy.reminders.length > 0 && Math.abs(omarchy.reminders[0].at - 150 - now.getTime() / 1000) <= 150,
                     agentsBusy: agents.some(function(a) { return a.state === "working" || a.state === "blocked" }) }
-      next = [screenFor(setting("top"), state, now), screenFor(setting("bottom"), state, now)]
+      var every = Math.max(3, Number(setting("rotateSeconds")) || 10), seconds = now.getTime() / 1000
+      var modes = [Vfd.turn(setting("top"), state, seconds, every), Vfd.turn(setting("bottom"), state, seconds, every)]
+      next = [screenFor(modes[0], now), screenFor(modes[1], now)]
+      live = [modes[0] === "spectrum", modes[1] === "spectrum" && !banner && !alarm]
       if (banner) next[1] = Vfd.text(banner.lines, tick - banner.started)
       else if (alarm) next[1] = alarm
     }
     if (JSON.stringify(next) !== JSON.stringify(screens)) screens = next
-    send()
+    send(live)
   }
 
   property string lastSent: ""
-  function send() {
+  function send(live) {
     if (!bridge.running) return
     // With one display plugged in it plays the top one.
-    var normal = !identifying && !sessionLocked && !idle
-    var out = [normal && setting("top") === "spectrum" ? "spectrum" : screens[0],
-               normal && !banner && !waiting.length && setting("bottom") === "spectrum" ? "spectrum" : screens[1]]
+    var out = [live[0] ? "spectrum" : screens[0], live[1] ? "spectrum" : screens[1]]
     var order = setting("swap") && displays.length > 1 ? [out[1], out[0]] : out
     var level = sessionLocked ? 1 : Math.max(1, Math.min(4, Number(setting("brightness")) || 3))
     var frame = JSON.stringify({ screens: order, brightness: level })
@@ -129,8 +247,11 @@ Item {
     bridge.write(frame + "\n")
   }
 
-  function announce(lines, seconds) {
-    banner = { lines: lines, until: Date.now() + seconds * 1000, started: tick + 1 }
+  function announce(lines, seconds) { flash("", lines, seconds) }
+  // A short word on the bottom display. The same kind again updates it in place.
+  function flash(kind, lines, seconds) {
+    if (sessionLocked || !setting("enabled")) return
+    banner = { kind: kind, lines: lines, until: Date.now() + seconds * 1000, started: kind && banner && banner.kind === kind ? banner.started : tick + 1 }
     render()
   }
   function identify() { identifying = true; identifyTimer.restart(); render() }
@@ -139,7 +260,8 @@ Item {
   Timer { id: identifyTimer; interval: 5000; onTriggered: root.identifying = false }
 
   // ---------------------------------------------------------------- serial
-  readonly property var bridgeCommand: ["python3", decodeURIComponent(String(Qt.resolvedUrl("bridge.py")).replace(/^file:\/\//, "")),
+  function here(file) { return decodeURIComponent(String(Qt.resolvedUrl(file)).replace(/^file:\/\//, "")) }
+  readonly property var bridgeCommand: ["python3", here("bridge.py"),
     "--devices", String(setting("devices")),
     "--protocol", setting("protocol") === "cd5220" ? "cd5220" : "epson",
     "--encoding", setting("encoding") === "ascii" ? "ascii" : "auto"]
@@ -226,7 +348,8 @@ Item {
       root.announce(lines.length > 1 ? [lines[0], lines[1]] : ["", lines[0]], 10)
       return "ok"
     }
+    function hook(name: string, detail: string): string { root.hook(name, detail); return "ok" }
     function identify(): string { root.identify(); return "ok" }
-    function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, error: root.bridgeError }) }
+    function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError }) }
   }
 }

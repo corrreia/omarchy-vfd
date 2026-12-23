@@ -2,7 +2,8 @@
 // Everything that decides what 20x2 characters look like. No QML types in here, so it runs under node too.
 
 var COLS = 20
-var MODES = ["auto", "clock", "bigclock", "media", "spectrum", "system", "graph", "agents", "command", "off"]
+var MODES = ["auto", "clock", "bigclock", "media", "spectrum", "system", "graph", "network", "omarchy",
+             "window", "weather", "reminder", "agents", "limits", "command", "off"]
 
 function clean(text) {
   return String(text === undefined || text === null ? "" : text).replace(/[\x00-\x1f\x7f]+/g, " ").replace(/ +/g, " ").trim()
@@ -95,9 +96,26 @@ function clock(now, day, date, month) {
   if (line.length > COLS) line = d.slice(0, 3) + " " + date + " " + m.slice(0, 3)
   return [center(now), center(line)]
 }
+// Players only say that something plays, so this goes by who plays it, from where, and what it is tagged with.
+// m: { app, url, id, title, artist, album }; windows: titles of the open windows
+function mediaKind(m, windows) {
+  var app = clean(m.app).toLowerCase(), url = clean(m.url).toLowerCase(), id = clean(m.id).toLowerCase(), title = clean(m.title).toLowerCase()
+  if (/[:/]episode[:/]/.test(url + " " + id) || /podcast|gpodder|audiobook|cozy/.test(app + " " + url)) return "podcast"
+  if (/music\.youtube|spotify|soundcloud|bandcamp|deezer|tidal|music\.apple|\.(mp3|flac|ogg|opus|m4a|wav|aac)$/.test(url)) return "music"
+  if (/youtube|youtu\.be|twitch|netflix|vimeo|primevideo|disneyplus|hbomax|max\.com|rtp\.pt|sic\.pt|\.(mp4|mkv|webm|avi|mov|m4v|ts)$/.test(url)) return "video"
+  if (/spotify|cliamp|rhythmbox|elisa|strawberry|amberol|lollypop|clementine|mpd|cmus|ncspot|tidal|deezer|feishin|quodlibet|youtube.?music|speaker/.test(app)) return "music"
+  if (/mpv|vlc|celluloid|totem|showtime|haruna|jellyfin|plex|kodi|stremio|freetube|streamlink/.test(app)) return m.album ? "music" : "video"
+  // A browser hides the address, but the tab it plays in is often a window's title.
+  var tab = title.length > 2 ? (windows || []).map(function(w) { return clean(w).toLowerCase() }).filter(function(w) { return w.indexOf(title.slice(0, 40)) >= 0 }).join(" ") : ""
+  if (/youtube music|spotify|soundcloud|bandcamp|deezer|tidal/.test(tab)) return "music"
+  if (/youtube|twitch|netflix|vimeo|prime video|disney\+|hbo max|rtp play/.test(tab)) return "video"
+  // Music sites tag an album; video sites do not.
+  if (/firefox|chrom|brave|vivaldi|opera|edge|browser|zen|ladybird|plasma/.test(app)) return m.album ? "music" : "video"
+  return "music"
+}
 function media(m, tick) {
   var name = clean(m.artist) ? clean(m.artist) + " - " + clean(m.title) : clean(m.title)
-  var top = (m.playing ? "♪ " : "⏸ ") + marquee(name, tick, COLS - 2)
+  var top = (!m.playing ? "⏸ " : m.kind === "video" ? "\ue020 " : m.kind === "podcast" ? "\ue021 " : "♪ ") + marquee(name, tick, COLS - 2)
   if (!(m.length > 0)) return [top, center(time(m.position))]
   var left = time(m.position), right = time(m.length)
   var width = COLS - left.length - right.length - 2, part = m.position / m.length
@@ -131,6 +149,66 @@ function agents(list, words, tick, now) {
 }
 // "⚠ NAME" over the question.
 function needs(a, fallback, tick) { return ["⚠ " + pad(clean(a.name).toUpperCase(), COLS - 2), marquee(a.asks || fallback, tick)] }
+// Two rows with a title on the left and something on the right; the title gives way.
+function split(left, right) { return pad(clean(left), COLS - right.length - 1) + " " + right }
+function span(seconds) {
+  var m = Math.max(0, Math.floor(seconds / 60)), h = Math.floor(m / 60)
+  return h >= 24 ? Math.floor(h / 24) + "d" + h % 24 + "h" : h ? h + "h" + (m % 60 < 10 ? "0" : "") + m % 60 : m + "m"
+}
+function sky(code) {
+  if (code === 113) return "☀"
+  if (code === 116 || code === 119 || code === 122) return "☁"
+  if (code === 143 || code === 248 || code === 260) return "≈"
+  if ([200, 386, 389, 392, 395].indexOf(code) >= 0) return "⚡"
+  if ([179, 227, 230, 323, 326, 329, 332, 335, 338, 368, 371].indexOf(code) >= 0) return "❄"
+  return "☂"
+}
+// The place and temperature, over what it is like and then the day's range, six seconds each.
+function weather(w, night, tick) {
+  var icon = sky(w.code)
+  var top = split((icon === "☀" && night ? "☾" : icon) + " " + clean(w.name).toUpperCase(), w.temp + "°" + w.unit)
+  if (tick % 48 < 24 && clean(w.text)) return [top, clean(w.text).length <= COLS ? center(clean(w.text)) : pad(clean(w.text), COLS)]
+  return [top, center("↓" + w.low + "° ↑" + w.high + "°  ☂ " + w.rain + "%")]
+}
+// What is left of each subscription's allowance: how full, then when it starts over.
+function limits(list, tick, now) {
+  var pages = Math.ceil(list.length / 2), page = Math.floor(tick / 32) % pages, resets = tick % 32 >= 20
+  var rows = list.slice(page * 2, page * 2 + 2).map(function(l) {
+    var name = pad(clean(l.name).toUpperCase(), 6) + " " + pad(l.span, 3)
+    return resets && l.resets > now / 1000 ? name + padLeft("◔ " + span(l.resets - now / 1000), COLS - name.length)
+                                           : name + bar(l.percent / 100, 6) + padLeft(l.percent + "%", 4)
+  })
+  return [rows[0], rows[1] || pad("", COLS)]
+}
+function rate(bytes) {
+  var n = bytes / 1000, units = ["K", "M", "G"], i = 0
+  while (n >= 999.5 && i < 2) { n /= 1000; i++ }
+  return (n < 10 && i ? n.toFixed(1) : String(Math.round(n))) + units[i]
+}
+// Down and up, each beside its last few readings on a scale of its own.
+function network(history) {
+  var now = history.length ? history[history.length - 1] : { down: 0, up: 0 }
+  return ["down", "up"].map(function(key) {
+    var values = history.slice(-13).map(function(h) { return h[key] })
+    while (values.length < 13) values.unshift(0)
+    var most = Math.max.apply(null, values.concat([50000]))
+    return (key === "down" ? "↓" : "↑") + padLeft(rate(now[key]), 5) + " " + values.map(function(v) { return level(v / most) }).join("")
+  })
+}
+function omarchy(m, updates, words, tick) {
+  var top = updates && tick % 32 >= 16 ? center(words.updates) : center(("OMARCHY " + (m.version || "").replace(/-\d+$/, "")).trim())
+  return [top, split(words.up + " " + span(m.minutes * 60), words.disk + " " + m.disk + "%")]
+}
+function windowed(workspace, app, title, tick) {
+  var name = clean(app).split(".").pop()
+  return [split("▣ " + clean(workspace), name.slice(0, 14)), marquee(title, tick)]
+}
+function reminder(r, fallback, at, tick, now) {
+  return ["◔ " + marquee(r.text || fallback, tick, COLS - 2), center(time(r.at - now / 1000) + "  (" + at + ")")]
+}
+function volume(part, muted, words) {
+  return [split(muted ? words.muted : words.volume, Math.round(part * 100) + "%"), bar(muted ? 0 : Math.min(1, part), COLS)]
+}
 function text(lines, tick) { return [marquee(lines[0], tick), marquee(lines[1], tick)] }
 
 // Picks what "auto" means right now.
@@ -138,10 +216,20 @@ function resolve(mode, state) {
   if (MODES.indexOf(mode) < 0) mode = "auto"
   if (mode === "media" && !state.hasMedia) return "clock"
   if (mode === "command" && !state.hasCommand) return "system"
+  if (mode === "weather" && !state.hasWeather || mode === "reminder" && !state.hasReminder || mode === "limits" && !state.hasLimits) return "clock"
   if (mode !== "auto") return mode
+  if (state.reminderSoon) return "reminder"
   if (state.playing) return "media"
   if (state.agentsBusy) return "agents"
   return state.hasCommand ? "command" : "system"
+}
+
+// "clock,weather" takes turns, passing over what has nothing to say.
+function turn(setting, state, seconds, every) {
+  var list = String(setting).split(",").filter(function(m) { return MODES.indexOf(m) >= 0 })
+  if (list.length < 2) return resolve(list[0] || "auto", state)
+  var ready = list.filter(function(m) { return m === "auto" || resolve(m, state) === m })
+  return resolve(ready.length ? ready[Math.floor(seconds / every) % ready.length] : list[0], state)
 }
 
 // One line of `busctl --json=short monitor`: [app, summary], or null for anything else.

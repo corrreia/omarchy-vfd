@@ -2,7 +2,7 @@
 
 ![The panel, with a live picture of both displays](preview.png)
 
-Puts USB 20x2 vacuum fluorescent customer displays (LD220 family, PL-2303 adapter) to work: clock, what's playing, CPU/RAM/temperature/GPU, notifications, or the output of any command.
+Puts USB 20x2 vacuum fluorescent customer displays (LD220 family, PL-2303 adapter) to work: clock, what's playing, weather, system stats, coding agents, and what Omarchy has to say.
 
 Needs Omarchy 4.5 or later. No packages to install: QML plus one Python script that uses only the standard library.
 
@@ -10,15 +10,36 @@ Needs Omarchy 4.5 or later. No packages to install: QML plus one Python script t
 
 If the panel says there is no permission: `sudo usermod -aG uucp $USER`, then restart.
 
-- **Auto** shows music while something plays, then coding agents while any is busy, then your command if you set one, then system stats.
-- Locked session: only a dim clock. Idle for 10 minutes: blank, which also spares the phosphor.
-- Notifications are off until you switch them on. Their app and title then show on the bottom display; nothing is stored.
+## What the displays can show
 
-- **Agents** lists the coding agents running in [herdr](https://herdr.dev): working and for how many minutes, done, idle, or waiting for you.
-- When one waits for an answer, the bottom display shows its name and question until you deal with it. The question comes from its terminal, so a command it wants to run can appear there. Never while locked; the panel has switches for the alert, the question and the "finished" notice.
-- **Music bar**: a wave (made up from the song's name, not its real sound), a line, a solid bar, or just the time.
-- **Visualizer** listens to what the computer is playing, never to the microphone, and only while it is on a display.
-- The icons and big digits are our own characters, drawn in `Glyphs.js`. Edit a row of dots there and save to see it change.
+| | |
+|---|---|
+| General | Clock, big clock, weather, the next reminder, or nothing |
+| Music | What is playing, or a visualizer |
+| Computer | CPU, RAM, temperature and GPU; a CPU graph; network speed; the open window; Omarchy's version, uptime and disk; your own command |
+| Agents | What the coding agents in [herdr](https://herdr.dev) are up to, or how much of each subscription is used |
+
+- **Auto** shows a reminder in its last five minutes, then what is playing, then coding agents while any is busy, then your command if you set one, then system stats.
+- **Take turns** lets a display go through several of these. Ones with nothing to say are passed over.
+- Music, videos and podcasts get an icon of their own. Players do not say which it is, so it is worked out from the program, the address, the album and the window's title. It can be wrong.
+- The **music bar** is a wave (made up from the song's name, not its real sound), a line, a solid bar, or just the time.
+- The **visualizer** listens to what the computer is playing, never to the microphone, and only while it is on a display.
+
+## What they tell you about
+
+Each has its own switch: volume, theme, screen recording (with a running time under the clock), reminders, workspace, updates, a subscription that passes 90%, agents that finish, and agents that wait for you.
+
+- An agent's question stays until you deal with it. It comes from its terminal, so a command it wants to run can appear there. You can show just the name instead.
+- Notifications are off until you switch them on. Their app and title then show; nothing is stored.
+- **Connect to Omarchy's hooks** puts a small file named `vfd` in `~/.config/omarchy/hooks/` for `post-boot`, `post-update`, `font-set` and `battery-low`. Switching it off takes them away again.
+
+Locked session: only a dim clock. Idle for 10 minutes: blank, which also spares the phosphor.
+
+## What it reads
+
+`watch.py` reads the files Omarchy keeps under `~/.local/state/omarchy`, its reminder timers, and `/proc`. It goes online only for the weather, while a display shows it (`wttr.in`, and `geo.omarchy.org` when you set no place, like Omarchy's own panel), and for `omarchy-update-available`, every six hours.
+
+The icons and big digits are our own characters, drawn in `Glyphs.js`. Edit a row of dots there and save to see it change.
 
 ## The case
 

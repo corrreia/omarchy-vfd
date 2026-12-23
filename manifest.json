@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "corrreia.vfd",
   "name": "VFD",
-  "version": "1.4.3",
+  "version": "2.0.0",
   "author": "corrreia",
   "license": "MIT",
-  "description": "Clock, music, system stats, coding agents and notifications on USB 20x2 vacuum fluorescent displays.",
+  "description": "Clock, music, weather, system stats, coding agents and Omarchy events on USB 20x2 vacuum fluorescent displays.",
   "kinds": [
     "service",
     "bar-widget"
@@ -21,8 +21,11 @@
     "allowMultiple": false,
     "defaultSection": "right",
     "defaults": {
+      "enabled": true,
       "top": "clock",
       "bottom": "auto",
+      "rotateSeconds": 10,
+      "events": "volume,theme,recording,reminder,limits,system",
       "swap": false,
       "brightness": 3,
       "notifications": false,
