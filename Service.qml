@@ -18,7 +18,7 @@ Item {
   property bool sessionLocked: false
 
   readonly property var defaults: ({
-    enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "clock,media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,song,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true,
+    enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "clock,bigclock,media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,song,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true,
     musicBar: "wave", idleMinutes: 10,
     command: "", commandSeconds: 30, protocol: "epson", encoding: "auto", devices: ""
   })

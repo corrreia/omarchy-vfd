@@ -307,7 +307,7 @@ BarWidget {
           width: parent.width
           spacing: Style.space(6)
           Repeater {
-            model: ["clock", "media", "spectrum", "agents", "limits", "system", "network", "weather", "reminder", "omarchy", "command"]
+            model: ["clock", "bigclock", "media", "spectrum", "agents", "limits", "system", "network", "weather", "reminder", "omarchy", "command"]
             Tile {
               required property string modelData
               visible: modelData !== "command" || String(root.value("command")) !== ""

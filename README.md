@@ -40,7 +40,7 @@ Both displays, live, and what each one shows. Pick a fixed thing, or Auto. It sp
 | Agents | What the coding agents in [herdr](https://herdr.dev) are up to, or how much of each subscription is used |
 
 - Each display is set to one thing, or to **Auto**, which looks at what is going on and changes with it. A new song, or an agent setting off, shows at once. What is happening as you watch (music, the visualizer, busy agents) goes round and round. Everything else comes by only as often as it is worth another look: a hot computer or a download every half minute, a reminder within the hour every five minutes, the weather every quarter of an hour (five minutes when rain is likely), subscriptions every twenty minutes (four when nearly used up), the clock every five, updates once an hour. In between it rests on the system stats and the clock. A reminder in its last five minutes has a display to itself. You choose what Auto may use, and its pace.
-- **The two displays never show the same**, whatever they are set to. If they would, one of them does as Auto does instead.
+- **The two displays never show the same**, whatever they are set to. If they would, one of them does as Auto does instead. A big clock wins over a plain one.
 - Music, videos and podcasts get an icon of their own. Players do not say which it is, so it is worked out from the program, the address, the album and the window's title. It can be wrong.
 - The **music bar** is a wave (made up from the song's name, not its real sound), a line, a solid bar, or just the time.
 - The **visualizer** listens to what the computer is playing, never to the microphone, and only while it is on a display.

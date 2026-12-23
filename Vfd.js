@@ -239,6 +239,7 @@ function interest(s) {
   if (s.hasLimits) add("limits", 0.8, s.limit >= 75 ? 240 : 1200)
   if (s.updates) add("omarchy", 0.6, 3600)
   add("clock", 0.7, 300)
+  add("bigclock", 0.7, 300)
   return list
 }
 // What an "auto" display shows. slot remembers between calls: { mode, until }; seen, shared by both: { mode: when }.
@@ -247,7 +248,10 @@ function pick(slot, seen, state, allowed, taken, jump, now, base) {
   if (taken === "reminder") { var rest = {}; for (var key in state) rest[key] = state[key]; rest.reminderIn = -1; state = rest }
   var urgent = state.reminderIn >= 0 && state.reminderIn <= 300
   function may(mode) { return topic(mode) !== topic(taken) && (allowed.indexOf(mode) >= 0 || urgent && mode === "reminder") }
-  var pool = interest(state).filter(function(p) { return may(p.mode) })
+  // Two faces of one clock: they take turns, and together count as one page.
+  var face = may("bigclock") && (!may("clock") || (seen.bigclock || 0) < (seen.clock || 0)) ? "bigclock" : "clock"
+  function when(mode) { return topic(mode) !== "clock" || seen.clock === undefined && seen.bigclock === undefined ? seen[mode] : Math.max(seen.clock || 0, seen.bigclock || 0) }
+  var pool = interest(state).filter(function(p) { return may(p.mode) && (topic(p.mode) !== "clock" || p.mode === face) })
   function find(mode) { return pool.filter(function(p) { return p.mode === mode })[0] }
   var next = jump && slot.mode !== jump ? find(jump) : null
   if (urgent && slot.mode !== "reminder") next = find("reminder") || next
@@ -255,12 +259,11 @@ function pick(slot, seen, state, allowed, taken, jump, now, base) {
     || slot.mode !== "clock" && slot.mode !== "off" && !may(slot.mode) || !state.playing && (slot.mode === "media" || slot.mode === "spectrum")
   if (!next && !over && now < slot.until) { seen[slot.mode] = now; return slot.mode }
   // Otherwise, of what is due, whichever has not been seen for longest; on a tie, the one higher up.
-  if (!next) next = pool.filter(function(p) { return !p.gap || seen[p.mode] === undefined || now - seen[p.mode] >= p.gap * base / 10 }).sort(function(a, b) {
-    return (seen[a.mode] === undefined ? -1 : seen[a.mode]) - (seen[b.mode] === undefined ? -1 : seen[b.mode]) || pool.indexOf(a) - pool.indexOf(b)
-  })[0]
+  function order(a, b) { return (when(a) === undefined ? -1 : when(a)) - (when(b) === undefined ? -1 : when(b)) }
+  if (!next) next = pool.filter(function(p) { return !p.gap || when(p.mode) === undefined || now - when(p.mode) >= p.gap * base / 10 })
+    .sort(function(a, b) { return order(a.mode, b.mode) || pool.indexOf(a) - pool.indexOf(b) })[0]
   // Nothing new to say: rest on something that is good to have there anyway.
-  if (!next) next = { share: 0.7, mode: ["system", "clock"].filter(may).sort(function(a, b) { return (seen[a] || 0) - (seen[b] || 0) })[0]
-      || (topic(taken) !== "clock" ? "clock" : "off") }
+  if (!next) next = { share: 0.7, mode: ["system", face].filter(may).sort(order)[0] || (topic(taken) !== "clock" ? "clock" : "off") }
   slot.mode = next.mode
   slot.until = now + base * next.share
   seen[next.mode] = now
@@ -272,6 +275,8 @@ function pick(slot, seen, state, allowed, taken, jump, now, base) {
 function pair(top, bottom, state) {
   var t = resolve(top, state), b = resolve(bottom, state)
   if (t === "auto" || t === "off" || topic(t) !== topic(b)) return [t, b]
+  // Both were asked for, as with a clock and a big clock: the big clock, or the graph, is the one that was picked specially.
+  if (top === t && bottom === b && t !== b) return b === "bigclock" || b === "graph" ? ["auto", b] : [t, "auto"]
   return top === t ? [t, "auto"] : ["auto", b]
 }
 
