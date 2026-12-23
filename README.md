@@ -20,7 +20,15 @@ A "V" appears in the bar; click it for the panel. Plugins run with everything yo
 
 If the panel says there is no permission: `sudo usermod -aG uucp $USER`, then restart.
 
-<img src="images/panel.png" alt="The panel, with a live picture of both displays" width="420">
+## The panel
+
+Both displays, live, and what each one shows. Pick a fixed thing, or Auto. It speaks English and Portuguese, following Omarchy's language.
+
+<img src="images/panel.png" alt="The panel: both displays live, and what the bottom one can show" width="420">
+
+| What Auto may use | What pops up | Settings |
+|---|---|---|
+| ![Auto](images/panel-auto.png) | ![Alerts](images/panel-alerts.png) | ![Settings](images/panel-settings.png) |
 
 ## What the displays can show
 
