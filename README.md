@@ -31,7 +31,8 @@ If the panel says there is no permission: `sudo usermod -aG uucp $USER`, then re
 | Computer | CPU, RAM, temperature and GPU; a CPU graph; network speed; the open window; Omarchy's version, uptime and disk; your own command |
 | Agents | What the coding agents in [herdr](https://herdr.dev) are up to, or how much of each subscription is used |
 
-- **Auto** looks at what is going on and changes with it. A new song, or an agent setting off, shows at once. Then it goes round what is live (music and the visualizer, busy agents, a download, a hot computer, a reminder within the hour, a nearly used up subscription, likely rain), giving more time to what matters more, and fills quiet moments with the weather, system stats and the rest. A reminder in its last five minutes has it to itself. Two displays on Auto never show the same. You choose what it may use, and its pace.
+- **Auto** looks at what is going on and changes with it. A new song, or an agent setting off, shows at once. What is happening as you watch (music, the visualizer, busy agents) goes round and round. Everything else comes by only as often as it is worth another look: a hot computer or a download every half minute, a reminder within the hour every five minutes, the weather every quarter of an hour (five minutes when rain is likely), subscriptions every twenty minutes (four when nearly used up), updates once an hour. In between it rests on the system stats. A reminder in its last five minutes has a display to itself. You choose what Auto may use, and its pace.
+- **The two displays never show the same**, whatever they are set to. If they would, one of them does as Auto does instead.
 - **Take turns** lets a display go through several of these. Ones with nothing to say are passed over.
 - Music, videos and podcasts get an icon of their own. Players do not say which it is, so it is worked out from the program, the address, the album and the window's title. It can be wrong.
 - The **music bar** is a wave (made up from the song's name, not its real sound), a line, a solid bar, or just the time.
@@ -39,7 +40,7 @@ If the panel says there is no permission: `sudo usermod -aG uucp $USER`, then re
 
 ## What they tell you about
 
-Each has its own switch: volume, theme, screen recording (with a running time under the clock), reminders, workspace, updates, a subscription that passes 90%, agents that finish, and agents that wait for you.
+Each has its own switch: volume, a new song, theme, screen recording (with a running time under the clock), reminders, workspace, updates, a subscription that passes 90%, agents that finish, and agents that wait for you.
 
 - An agent's question stays until you deal with it. It comes from its terminal, so a command it wants to run can appear there. You can show just the name instead.
 - Notifications are off until you switch them on. Their app and title then show; nothing is stored.

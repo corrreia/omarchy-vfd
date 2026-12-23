@@ -69,7 +69,7 @@
   "rotate.hint": "Pick two or more",
   "every": "Change every",
   "seconds": "%1 s",
-  "alerts.hint": "Shown on the bottom display, over whatever is there",
+  "alerts.hint": "Shown at once on the bottom display, over whatever is there",
   "alerts.agents": "Agents",
   "alerts.system": "System",
   "alert.volume": "Volume",
@@ -92,5 +92,6 @@
   "pace": "Pace",
   "pace.20": "Calm",
   "pace.10": "Normal",
-  "pace.5": "Quick"
+  "pace.5": "Quick",
+  "alert.song": "New song"
 }

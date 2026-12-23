@@ -101,16 +101,18 @@ const LM=[{name:"Claude",span:"5h",percent:100,resets:N+8000},{name:"OpenCode Go
 for(let t=0;t<130;t++){ok(weather(WX,true,t));ok(limits(LM,t,now));ok(limits(LM.slice(0,1),t,now));ok(omarchy({version:"4.6.2-1",minutes:99999,disk:100},t%2,{up:"LIGADO",disk:"DISCO",updates:"HÁ ATUALIZAÇÕES"},t));ok(windowed("special:scratch","com.very.long.ApplicationName","a title that is long enough to scroll",t));ok(reminder({at:N+99999,text:"tirar o bolo do forno já"},"x","18:45",t,now))}
 for(const h of [[],[{down:0,up:0}],[{down:1.2e9,up:999499},{down:12.4e6,up:300}]])ok(network(h));for(const v of [0,.5,1,1.5])for(const m of [true,false])ok(volume(v,m,{volume:"VOLUME",muted:"SEM SOM"}));
 A.equal(turn("clock",{},0,10),"clock");A.equal(turn("clock,system",{},10,10),"system");A.equal(turn("clock,media,system",{},10,10),"system");A.equal(turn("clock,media",{hasMedia:true},10,10),"media");A.equal(turn("media,weather",{},5,10),"clock");A.equal(turn("",{},0,10),"auto");
-const ALL="media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command".split(","),new_=()=>({mode:"",until:0,seen:{}}),none={reminderIn:-1};
-function watch(s,secs,o={}){const slot=new_(),got={};for(let t=1000;t<1000+secs;t+=.25){const m=pick(slot,s,o.allowed||ALL,o.taken||"","",t,10);got[m]=(got[m]||0)+.25}return got}
-const music={...none,playing:true,hasMedia:true,hasWeather:true,hasLimits:true,limit:20};
-A.deepEqual(watch(none,60),{system:60});let g=watch(music,600);A.deepEqual(Object.keys(g).sort(),["limits","media","spectrum","system","weather"]);A(g.media>g.weather&&g.media>g.system);
-g=watch({...music,agentsBusy:true,down:9e6},600);A.deepEqual(Object.keys(g).sort(),["agents","media","network","spectrum"]);A.deepEqual(watch({...music,reminderIn:200,hasReminder:true},60),{reminder:60});
-A(!("spectrum" in watch({...music,video:true},300)));A(!("weather" in watch(music,300,{taken:"weather"})));A.deepEqual(watch(music,300,{allowed:["media"]}),{media:300});A.deepEqual(watch(none,9,{allowed:[""]}),{clock:9});A.deepEqual(watch(none,9,{allowed:[""],taken:"clock"}),{off:9});
-{const a=new_(),b=new_(),st={...music,agentsBusy:true},long=[];let last="",since=0;for(let t=1000;t<2000;t+=.25){const y=pick(b,st,ALL,a.mode,t===1000?"media":"",t,10),x=pick(a,st,ALL,y,"",t,10);A.notEqual(x,y);if(x!==last){if(last)long.push(t-since);last=x;since=t}}A(Math.min(...long)>=7,"nothing is cut short: "+long);
-const r={...st,reminderIn:100,hasReminder:true};A.equal(pick(b,r,ALL,a.mode,"",3000,10),"reminder");A.notEqual(pick(a,r,ALL,"reminder","",3000,10),"reminder")}
-{const s=new_();pick(s,none,ALL,"clock","",1,10);A.equal(pick(s,music,ALL,"clock","media",2,10),"media");A.equal(pick(s,music,ALL,"clock","",20,10),"media");A.equal(pick(s,none,ALL,"clock","",21,10),"system")}
-
+const ALL="media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command".split(","),none={reminderIn:-1},slot_=()=>({mode:"",until:0});
+// Runs both displays for a while: { mode: [seconds shown, times it came up] } for each.
+function live(s,secs,top,bottom,allowed){const slots=[slot_(),slot_()],seen={},got=[{},{}],was=["",""];for(let t=1000;t<1000+secs;t+=.25){const m=pair(top,bottom,s,t,10);for(const n of [1,0])if(m[n]==="auto")m[n]=pick(slots[n],seen,s,allowed||ALL,m[1-n]==="auto"?slots[1-n].mode:m[1-n],"",t,10);
+if(m[0]!=="off")A.notEqual(topic(m[0]),topic(m[1]),"same on both: "+m);for(const n of [0,1]){const g=got[n][m[n]]=got[n][m[n]]||[0,0];g[0]+=.25;if(m[n]!==was[n])g[1]++;was[n]=m[n]}}return got}
+const calm={...none,hasWeather:true,hasLimits:true,limit:20,updates:true},music={...calm,playing:true,hasMedia:true};
+let g=live(calm,3600,"clock","auto")[1];A.deepEqual(Object.keys(g).sort(),["limits","omarchy","system","weather"]);A(g.weather[1]===4&&g.limits[1]===3&&g.omarchy[1]===1,JSON.stringify(g));A(g.system[0]>3400);
+g=live(music,3600,"clock","auto")[1];A(g.media[0]>g.spectrum[0]&&g.spectrum[0]>900&&g.weather[1]<=4&&!g.system,JSON.stringify(g));
+for(const s of [none,calm,music,{...music,agentsBusy:true,down:9e6,cpu:99,rain:80,limit:90},{...music,video:true},{...calm,reminderIn:100,hasReminder:true},{...calm,reminderIn:2000,hasReminder:true}])
+ for(const [a,b] of [["auto","auto"],["clock","auto"],["clock","clock"],["bigclock","clock"],["system","graph"],["clock","weather"],["media","media"],["clock,weather","weather,clock"],["clock,system,agents","system,clock"],["auto","system"],["auto","clock"]])live(s,400,a,b);
+g=live({...calm,reminderIn:100,hasReminder:true},60,"clock","auto")[1];A.deepEqual(Object.keys(g),["reminder"]);A.deepEqual(Object.keys(live(music,300,"clock","auto",["media"])[1]),["media"]);
+A.deepEqual(pair("clock","clock",none,0,10),["clock","auto"]);A.deepEqual(pair("clock","weather",none,0,10),["clock","auto"]);A.deepEqual(pair("weather","clock",none,0,10),["auto","clock"]);
+{const s=slot_(),n={};pick(s,n,calm,ALL,"clock","",1,10);A.equal(pick(s,n,music,ALL,"clock","media",2,10),"media");A.equal(pick(s,n,music,ALL,"clock","",20,10),"media");A.notEqual(pick(s,n,calm,ALL,"clock","",21,10),"media")}
 const K=(m,w)=>mediaKind(m,w);
 A.equal(K({app:"Spotify spotify",id:"/com/spotify/track/4uLU6hMCjMI75M1A2tKUQC",title:"x"}),"music");A.equal(K({app:"Spotify",id:"/com/spotify/episode/512ojhOuo1ktJprKbVcKyQ"}),"podcast");
 A.equal(K({app:"Mozilla Firefox",url:"https://www.youtube.com/watch?v=1",title:"x"}),"video");A.equal(K({app:"Mozilla Firefox",url:"https://music.youtube.com/watch?v=1"}),"music");

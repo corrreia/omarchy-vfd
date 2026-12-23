@@ -18,7 +18,7 @@ Item {
   property bool sessionLocked: false
 
   readonly property var defaults: ({
-    enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true,
+    enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,song,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true,
     musicBar: "wave", idleMinutes: 10,
     command: "", commandSeconds: 30, protocol: "epson", encoding: "auto", devices: ""
   })
@@ -216,7 +216,8 @@ Item {
   }
 
   // What each display showing "auto" is at, and what began since last time.
-  property var slots: [{ mode: "", until: 0, seen: {} }, { mode: "", until: 0, seen: {} }]
+  property var slots: [{ mode: "", until: 0 }, { mode: "", until: 0 }]
+  property var seen: ({})
   property var before: ({ song: "", agents: false })
   function whatBegan(state) {
     var song = state.playing ? player.trackArtist + player.trackTitle : ""
@@ -246,15 +247,19 @@ Item {
                     limit: omarchy.limits.reduce(function(most, l) { return Math.max(most, l.percent) }, 0),
                     agentsBusy: agents.some(function(a) { return a.state === "working" || a.state === "blocked" }) }
       var every = Math.max(3, Number(setting("rotateSeconds")) || 10), seconds = now.getTime() / 1000
-      var modes = [Vfd.turn(setting("top"), state, seconds, every), Vfd.turn(setting("bottom"), state, seconds, every)]
+      var modes = Vfd.pair(setting("top"), setting("bottom"), state, seconds, every)
       var began = whatBegan(state)
       // The bottom one chooses first, unless it is fixed: it is where things happen.
       for (var n = 1; n >= 0; n--)
-        if (modes[n] === "auto") modes[n] = Vfd.pick(slots[n], state, smart, modes[1 - n] === "auto" ? slots[1 - n].mode : modes[1 - n], began, seconds, every)
+        if (modes[n] === "auto") modes[n] = Vfd.pick(slots[n], seen, state, smart, modes[1 - n] === "auto" ? slots[1 - n].mode : modes[1 - n], began, seconds, every)
       next = [screenFor(modes[0], now), screenFor(modes[1], now)]
-      live = [modes[0] === "spectrum", modes[1] === "spectrum" && !banner && !alarm]
-      if (banner) next[1] = Vfd.text(banner.lines, tick - banner.started)
-      else if (alarm) next[1] = alarm
+      // A new song shows itself where music may show; elsewhere it is worth a few seconds.
+      if (began === "media" && says("song") && !banner && modes.indexOf("media") < 0)
+        banner = { kind: "song", lines: [player.trackTitle, player.trackArtist || ""], until: now.getTime() + 5000, started: tick }
+      // An agent's question keeps its place, so anything else goes above it.
+      if (alarm) next[1] = alarm
+      if (banner) next[alarm ? 0 : 1] = Vfd.text(banner.lines, tick - banner.started)
+      live = [modes[0] === "spectrum" && !(banner && alarm), modes[1] === "spectrum" && !banner && !alarm]
     }
     if (JSON.stringify(next) !== JSON.stringify(screens)) screens = next
     send(live)

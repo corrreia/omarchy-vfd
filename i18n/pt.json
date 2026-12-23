@@ -70,7 +70,7 @@
   "rotate.hint": "Escolhe dois ou mais",
   "every": "Muda a cada",
   "seconds": "%1 s",
-  "alerts.hint": "Aparecem no ecrã de baixo, por cima do que lá estiver",
+  "alerts.hint": "Aparecem logo no ecrã de baixo, por cima do que lá estiver",
   "alerts.agents": "Agentes",
   "alerts.system": "Sistema",
   "alert.volume": "Volume",
@@ -93,5 +93,6 @@
   "pace": "Ritmo",
   "pace.20": "Calmo",
   "pace.10": "Normal",
-  "pace.5": "Rápido"
+  "pace.5": "Rápido",
+  "alert.song": "Música nova"
 }

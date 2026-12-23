@@ -47,7 +47,7 @@ BarWidget {
   readonly property var icons: ({
     auto: 0xF0068, clock: 0xF0150, bigclock: 0xF0E97, weather: 0xF0595, reminder: 0xF0020, off: 0xF0906, media: 0xF0387, spectrum: 0xF0EA2,
     system: 0xF061A, graph: 0xF012A, network: 0xF04E2, window: 0xF0614, omarchy: 0xF033D, command: 0xF018D, agents: 0xF06A9, limits: 0xF029A,
-    volume: 0xF057E, theme: 0xF03D8, recording: 0xF0EC3, workspace: 0xF056E, updates: 0xF06B0, notifications: 0xF009F,
+    volume: 0xF057E, song: 0xF0387, theme: 0xF03D8, recording: 0xF0EC3, workspace: 0xF056E, updates: 0xF06B0, notifications: 0xF009F,
     agentAlerts: 0xF009F, agentQuestion: 0xF0625, agentFinished: 0xF05E1
   })
   function icon(name) { return icons[name] ? String.fromCodePoint(icons[name]) : "" }
@@ -389,7 +389,7 @@ BarWidget {
           width: parent.width
           spacing: Style.space(6)
           Repeater {
-            model: ["volume", "theme", "recording", "reminder", "workspace", "system"]
+            model: ["volume", "song", "theme", "recording", "reminder", "workspace", "system"]
             Tile {
               required property string modelData
               width: Math.floor((column.width - Style.space(6)) / 2)

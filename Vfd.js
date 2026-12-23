@@ -220,50 +220,63 @@ function resolve(mode, state) {
   return mode
 }
 
-// What is worth a look right now, each with how long it deserves next to the others. Things that are happening come
-// first; the quiet ones only fill in while there is little else.
+// Two displays never show the same thing, and these come down to the same thing.
+function topic(mode) { return mode === "bigclock" ? "clock" : mode === "graph" ? "system" : mode }
+
+// What is worth a look right now. share: how long it deserves next to the others. gap: seconds before it is worth
+// another look, 0 for what is happening as you watch. The weather does not change every ten seconds.
 function interest(s) {
-  if (s.reminderIn >= 0 && s.reminderIn <= 300) return [{ mode: "reminder", share: 1 }]
-  var live = [], quiet = []
-  function add(list, mode, share) { list.push({ mode: mode, share: share }) }
-  if (s.playing) { add(live, "media", 2.5); if (!s.video) add(live, "spectrum", 1.5) }
-  if (s.agentsBusy) add(live, "agents", 2)
-  if (s.cpu > 70 || s.gpu > 70 || s.temp > 80) add(live, "system", 1.5)
-  else add(quiet, "system", 1)
-  if (s.down > 2000000 || s.up > 2000000) add(live, "network", 1)
-  if (s.reminderIn >= 0 && s.reminderIn <= 3600) add(live, "reminder", 0.7)
-  if (s.hasLimits) add(s.limit >= 75 ? live : quiet, "limits", 0.8)
-  if (s.hasWeather) add(s.rain >= 60 ? live : quiet, "weather", 1.2)
-  if (s.hasCommand) add(live, "command", 1)
-  if (s.updates) add(quiet, "omarchy", 0.6)
-  var subjects = live.filter(function(p) { return p.mode !== "spectrum" }).length
-  return subjects >= 3 ? live : live.concat(quiet)
+  if (s.reminderIn >= 0 && s.reminderIn <= 300) return [{ mode: "reminder", share: 1, gap: 0 }]
+  var list = []
+  function add(mode, share, gap) { list.push({ mode: mode, share: share, gap: gap }) }
+  if (s.playing) { add("media", 2.5, 0); if (!s.video) add("spectrum", 1.5, 0) }
+  if (s.agentsBusy) add("agents", 2, 0)
+  if (s.cpu > 70 || s.gpu > 70 || s.temp > 80) add("system", 1.5, 30)
+  if (s.down > 2000000 || s.up > 2000000) add("network", 1, 30)
+  if (s.hasCommand) add("command", 1, 60)
+  if (s.reminderIn >= 0 && s.reminderIn <= 3600) add("reminder", 0.7, 300)
+  if (s.hasWeather) add("weather", 1.2, s.rain >= 60 ? 300 : 900)
+  if (s.hasLimits) add("limits", 0.8, s.limit >= 75 ? 240 : 1200)
+  if (s.updates) add("omarchy", 0.6, 3600)
+  return list
 }
-// What an "auto" display shows. slot remembers between calls: { mode, until, seen: { mode: when } }.
+// What an "auto" display shows. slot remembers between calls: { mode, until }; seen, shared by both: { mode: when }.
 // allowed: modes it may use; taken: what the other display shows; jump: something that just began, shown at once.
-function pick(slot, state, allowed, taken, jump, now, base) {
+function pick(slot, seen, state, allowed, taken, jump, now, base) {
   if (taken === "reminder") { var rest = {}; for (var key in state) rest[key] = state[key]; rest.reminderIn = -1; state = rest }
-  var pool = interest(state).filter(function(p) { return (p.mode === "reminder" && state.reminderIn <= 300 || allowed.indexOf(p.mode) >= 0) && p.mode !== taken })
-  function share(mode) { for (var i = 0; i < pool.length; i++) if (pool[i].mode === mode) return pool[i].share; return 0 }
-  if (!pool.length) { slot.mode = ""; return taken === "clock" ? "off" : "clock" }
-  var stale = !slot.mode || slot.mode === taken || resolve(slot.mode, state) !== slot.mode || allowed.indexOf(slot.mode) < 0 && !share(slot.mode)
-    || !state.playing && (slot.mode === "media" || slot.mode === "spectrum") || state.reminderIn >= 0 && state.reminderIn <= 300 && slot.mode !== "reminder" && share("reminder") > 0
-  var next = jump && share(jump) && slot.mode !== jump ? jump : ""
-  if (!next && !stale && now < slot.until) return slot.mode
-  // Otherwise whichever has not been seen for longest; on a tie, the one higher up.
-  if (!next) next = pool.slice().sort(function(a, b) { return (slot.seen[a.mode] || 0) - (slot.seen[b.mode] || 0) || pool.indexOf(a) - pool.indexOf(b) })[0].mode
-  slot.mode = next
-  slot.until = now + base * share(next)
-  slot.seen[next] = now
-  return next
+  var urgent = state.reminderIn >= 0 && state.reminderIn <= 300
+  function may(mode) { return topic(mode) !== topic(taken) && (allowed.indexOf(mode) >= 0 || urgent && mode === "reminder") }
+  var pool = interest(state).filter(function(p) { return may(p.mode) })
+  function find(mode) { return pool.filter(function(p) { return p.mode === mode })[0] }
+  var next = jump && slot.mode !== jump ? find(jump) : null
+  if (urgent && slot.mode !== "reminder") next = find("reminder") || next
+  var over = !slot.mode || topic(slot.mode) === topic(taken) || resolve(slot.mode, state) !== slot.mode
+    || slot.mode !== "clock" && slot.mode !== "off" && !may(slot.mode) || !state.playing && (slot.mode === "media" || slot.mode === "spectrum")
+  if (!next && !over && now < slot.until) { seen[slot.mode] = now; return slot.mode }
+  // Otherwise, of what is due, whichever has not been seen for longest; on a tie, the one higher up.
+  if (!next) next = pool.filter(function(p) { return !p.gap || seen[p.mode] === undefined || now - seen[p.mode] >= p.gap * base / 10 }).sort(function(a, b) {
+    return (seen[a.mode] === undefined ? -1 : seen[a.mode]) - (seen[b.mode] === undefined ? -1 : seen[b.mode]) || pool.indexOf(a) - pool.indexOf(b)
+  })[0]
+  // Nothing new to say: rest on something that is good to have there anyway.
+  if (!next) next = { mode: may("system") ? "system" : topic(taken) !== "clock" ? "clock" : "off", share: 0.5 }
+  slot.mode = next.mode
+  slot.until = now + base * next.share
+  seen[next.mode] = now
+  return next.mode
 }
 
 // "clock,weather" takes turns, passing over what has nothing to say.
-function turn(setting, state, seconds, every) {
+function turn(setting, state, seconds, every, taken) {
   var list = String(setting).split(",").filter(function(m) { return MODES.indexOf(m) >= 0 })
   if (list.length < 2) return resolve(list[0] || "auto", state)
-  var ready = list.filter(function(m) { return resolve(m, state) === m })
+  var ready = list.filter(function(m) { return resolve(m, state) === m && (!taken || topic(m) !== topic(taken)) })
   return resolve(ready.length ? ready[Math.floor(seconds / every) % ready.length] : list[0], state)
+}
+// Both displays, [top, bottom]. Where they would say the same, the one that was not asked for exactly that gives way.
+function pair(top, bottom, state, seconds, every) {
+  var b = turn(bottom, state, seconds, every), t = turn(top, state, seconds, every, b === "auto" ? "" : b)
+  if (t === "auto" || t === "off" || topic(t) !== topic(b)) return [t, b]
+  return String(top) === t ? [t, "auto"] : ["auto", b]
 }
 
 // One line of `busctl --json=short monitor`: [app, summary], or null for anything else.
