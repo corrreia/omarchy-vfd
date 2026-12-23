@@ -211,24 +211,58 @@ function volume(part, muted, words) {
 }
 function text(lines, tick) { return [marquee(lines[0], tick), marquee(lines[1], tick)] }
 
-// Picks what "auto" means right now.
+// A mode with nothing to say gives way to one that has. "auto" is left for pick() below.
 function resolve(mode, state) {
   if (MODES.indexOf(mode) < 0) mode = "auto"
   if (mode === "media" && !state.hasMedia) return "clock"
   if (mode === "command" && !state.hasCommand) return "system"
   if (mode === "weather" && !state.hasWeather || mode === "reminder" && !state.hasReminder || mode === "limits" && !state.hasLimits) return "clock"
-  if (mode !== "auto") return mode
-  if (state.reminderSoon) return "reminder"
-  if (state.playing) return "media"
-  if (state.agentsBusy) return "agents"
-  return state.hasCommand ? "command" : "system"
+  return mode
+}
+
+// What is worth a look right now, each with how long it deserves next to the others. Things that are happening come
+// first; the quiet ones only fill in while there is little else.
+function interest(s) {
+  if (s.reminderIn >= 0 && s.reminderIn <= 300) return [{ mode: "reminder", share: 1 }]
+  var live = [], quiet = []
+  function add(list, mode, share) { list.push({ mode: mode, share: share }) }
+  if (s.playing) { add(live, "media", 2.5); if (!s.video) add(live, "spectrum", 1.5) }
+  if (s.agentsBusy) add(live, "agents", 2)
+  if (s.cpu > 70 || s.gpu > 70 || s.temp > 80) add(live, "system", 1.5)
+  else add(quiet, "system", 1)
+  if (s.down > 2000000 || s.up > 2000000) add(live, "network", 1)
+  if (s.reminderIn >= 0 && s.reminderIn <= 3600) add(live, "reminder", 0.7)
+  if (s.hasLimits) add(s.limit >= 75 ? live : quiet, "limits", 0.8)
+  if (s.hasWeather) add(s.rain >= 60 ? live : quiet, "weather", 1.2)
+  if (s.hasCommand) add(live, "command", 1)
+  if (s.updates) add(quiet, "omarchy", 0.6)
+  var subjects = live.filter(function(p) { return p.mode !== "spectrum" }).length
+  return subjects >= 3 ? live : live.concat(quiet)
+}
+// What an "auto" display shows. slot remembers between calls: { mode, until, seen: { mode: when } }.
+// allowed: modes it may use; taken: what the other display shows; jump: something that just began, shown at once.
+function pick(slot, state, allowed, taken, jump, now, base) {
+  if (taken === "reminder") { var rest = {}; for (var key in state) rest[key] = state[key]; rest.reminderIn = -1; state = rest }
+  var pool = interest(state).filter(function(p) { return (p.mode === "reminder" && state.reminderIn <= 300 || allowed.indexOf(p.mode) >= 0) && p.mode !== taken })
+  function share(mode) { for (var i = 0; i < pool.length; i++) if (pool[i].mode === mode) return pool[i].share; return 0 }
+  if (!pool.length) { slot.mode = ""; return taken === "clock" ? "off" : "clock" }
+  var stale = !slot.mode || slot.mode === taken || resolve(slot.mode, state) !== slot.mode || allowed.indexOf(slot.mode) < 0 && !share(slot.mode)
+    || !state.playing && (slot.mode === "media" || slot.mode === "spectrum") || state.reminderIn >= 0 && state.reminderIn <= 300 && slot.mode !== "reminder" && share("reminder") > 0
+  var next = jump && share(jump) && slot.mode !== jump ? jump : ""
+  if (!next && !stale && now < slot.until) return slot.mode
+  // Otherwise whichever has not been seen for longest; on a tie, the one higher up.
+  if (!next) next = pool.slice().sort(function(a, b) { return (slot.seen[a.mode] || 0) - (slot.seen[b.mode] || 0) || pool.indexOf(a) - pool.indexOf(b) })[0].mode
+  slot.mode = next
+  slot.until = now + base * share(next)
+  slot.seen[next] = now
+  return next
 }
 
 // "clock,weather" takes turns, passing over what has nothing to say.
 function turn(setting, state, seconds, every) {
   var list = String(setting).split(",").filter(function(m) { return MODES.indexOf(m) >= 0 })
   if (list.length < 2) return resolve(list[0] || "auto", state)
-  var ready = list.filter(function(m) { return m === "auto" || resolve(m, state) === m })
+  var ready = list.filter(function(m) { return resolve(m, state) === m })
   return resolve(ready.length ? ready[Math.floor(seconds / every) % ready.length] : list[0], state)
 }
 

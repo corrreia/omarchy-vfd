@@ -88,19 +88,29 @@ for(const d of days)for(const m of months)ok(clock("23:59:59",d,31,m));
 A.equal(clock("16:04:32","quarta-feira",23,"dezembro")[1].trim(),"QUARTA 23 DEZEMBRO");
 for(let t=0;t<200;t++){ok(media({title:"A very long song title indeed",artist:"Some artist",playing:true,position:t*40,length:7800},t));ok(text(["short","a much longer line that must scroll"],t))}
 ok(media({title:"x",playing:true,position:3,length:0},0));ok(system({}));ok(system({cpu:100,ram:7.4,temp:104.6,gpu:0}));
-A.equal(resolve("auto",{playing:true}),"media");A.equal(resolve("auto",{hasCommand:true}),"command");A.equal(resolve("auto",{}),"system");A.equal(resolve("media",{}),"clock");
+A.equal(resolve("auto",{playing:true}),"auto");A.equal(resolve("media",{}),"clock");
 A.deepEqual(notification(JSON.stringify({type:"method_call",member:"Notify",interface:"org.freedesktop.Notifications",payload:{data:["Telegram",0,"","Olá\nmundo","body"]}})),["✉ TELEGRAM","Olá mundo"]);
 A.equal(notification("junk"),null);
 for(let h=0;h<24;h++)ok(bigclock((h<10?"0":"")+h+":"+(10+h*2),h%2));for(const v of [[],[100],[0,30,60,90,100]])ok(graph("CPU",v));for(const t of Object.values(DIGITS))for(const r of t)A.equal(r.length,3);for(let p=-.1;p<=1.1;p+=.03)for(const f of [bar,line,wave])A.equal(f(p,9,"x").length,9);for(const style of ["wave","line","bar","none",undefined])ok(media({title:"a",playing:true,position:50,length:99,style},0));
 A.notEqual(wave(1,10,"a"),wave(1,10,"b"));
 const W={none:"SEM AGENTES",blocked:"PRECISA",done:"pronto",idle:"parado"},L=[{name:"atlas",state:"working",since:0},{name:"atlas",state:"idle",since:0},{name:"um-nome-mesmo-muito-comprido",state:"blocked",since:0},{name:"api",state:"done",since:0}];
 for(let t=0;t<40;t++){ok(agents(L,W,t,72e4));ok(agents([],W,t,0));ok(agents(L.slice(0,1),W,t,9e9));ok(needs({name:"atlas",asks:"Bash command: npm test"},"x",t))}
-A.equal(agents(L,W,0,72e4)[0][0],"⚠");A.equal(resolve("auto",{agentsBusy:true}),"agents");A.equal(resolve("auto",{agentsBusy:true,playing:true}),"media");
+A.equal(agents(L,W,0,72e4)[0][0],"⚠");
 const now=1.8e12,N=now/1000,WX={name:"Santa Maria da Feira do Norte",temp:-12,unit:"C",text:"Aguaceiros fracos com trovoada e granizo",code:176,low:-19,high:-12,rain:100};
 const LM=[{name:"Claude",span:"5h",percent:100,resets:N+8000},{name:"OpenCode Go",span:"24h",percent:0,resets:0},{name:"Codex",span:"7d",percent:7,resets:N+5e5}];
 for(let t=0;t<130;t++){ok(weather(WX,true,t));ok(limits(LM,t,now));ok(limits(LM.slice(0,1),t,now));ok(omarchy({version:"4.6.2-1",minutes:99999,disk:100},t%2,{up:"LIGADO",disk:"DISCO",updates:"HÁ ATUALIZAÇÕES"},t));ok(windowed("special:scratch","com.very.long.ApplicationName","a title that is long enough to scroll",t));ok(reminder({at:N+99999,text:"tirar o bolo do forno já"},"x","18:45",t,now))}
 for(const h of [[],[{down:0,up:0}],[{down:1.2e9,up:999499},{down:12.4e6,up:300}]])ok(network(h));for(const v of [0,.5,1,1.5])for(const m of [true,false])ok(volume(v,m,{volume:"VOLUME",muted:"SEM SOM"}));
-A.equal(turn("clock",{},0,10),"clock");A.equal(turn("clock,system",{},10,10),"system");A.equal(turn("clock,media,system",{},10,10),"system");A.equal(turn("clock,media",{hasMedia:true},10,10),"media");A.equal(turn("media,weather",{},5,10),"clock");A.equal(turn("",{},0,10),"system");A.equal(resolve("auto",{reminderSoon:true,playing:true}),"reminder");
+A.equal(turn("clock",{},0,10),"clock");A.equal(turn("clock,system",{},10,10),"system");A.equal(turn("clock,media,system",{},10,10),"system");A.equal(turn("clock,media",{hasMedia:true},10,10),"media");A.equal(turn("media,weather",{},5,10),"clock");A.equal(turn("",{},0,10),"auto");
+const ALL="media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command".split(","),new_=()=>({mode:"",until:0,seen:{}}),none={reminderIn:-1};
+function watch(s,secs,o={}){const slot=new_(),got={};for(let t=1000;t<1000+secs;t+=.25){const m=pick(slot,s,o.allowed||ALL,o.taken||"","",t,10);got[m]=(got[m]||0)+.25}return got}
+const music={...none,playing:true,hasMedia:true,hasWeather:true,hasLimits:true,limit:20};
+A.deepEqual(watch(none,60),{system:60});let g=watch(music,600);A.deepEqual(Object.keys(g).sort(),["limits","media","spectrum","system","weather"]);A(g.media>g.weather&&g.media>g.system);
+g=watch({...music,agentsBusy:true,down:9e6},600);A.deepEqual(Object.keys(g).sort(),["agents","media","network","spectrum"]);A.deepEqual(watch({...music,reminderIn:200,hasReminder:true},60),{reminder:60});
+A(!("spectrum" in watch({...music,video:true},300)));A(!("weather" in watch(music,300,{taken:"weather"})));A.deepEqual(watch(music,300,{allowed:["media"]}),{media:300});A.deepEqual(watch(none,9,{allowed:[""]}),{clock:9});A.deepEqual(watch(none,9,{allowed:[""],taken:"clock"}),{off:9});
+{const a=new_(),b=new_(),st={...music,agentsBusy:true},long=[];let last="",since=0;for(let t=1000;t<2000;t+=.25){const y=pick(b,st,ALL,a.mode,t===1000?"media":"",t,10),x=pick(a,st,ALL,y,"",t,10);A.notEqual(x,y);if(x!==last){if(last)long.push(t-since);last=x;since=t}}A(Math.min(...long)>=7,"nothing is cut short: "+long);
+const r={...st,reminderIn:100,hasReminder:true};A.equal(pick(b,r,ALL,a.mode,"",3000,10),"reminder");A.notEqual(pick(a,r,ALL,"reminder","",3000,10),"reminder")}
+{const s=new_();pick(s,none,ALL,"clock","",1,10);A.equal(pick(s,music,ALL,"clock","media",2,10),"media");A.equal(pick(s,music,ALL,"clock","",20,10),"media");A.equal(pick(s,none,ALL,"clock","",21,10),"system")}
+
 const K=(m,w)=>mediaKind(m,w);
 A.equal(K({app:"Spotify spotify",id:"/com/spotify/track/4uLU6hMCjMI75M1A2tKUQC",title:"x"}),"music");A.equal(K({app:"Spotify",id:"/com/spotify/episode/512ojhOuo1ktJprKbVcKyQ"}),"podcast");
 A.equal(K({app:"Mozilla Firefox",url:"https://www.youtube.com/watch?v=1",title:"x"}),"video");A.equal(K({app:"Mozilla Firefox",url:"https://music.youtube.com/watch?v=1"}),"music");

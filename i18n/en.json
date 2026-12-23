@@ -85,5 +85,12 @@
   "never": "Never",
   "hooks": "Connect to Omarchy's hooks",
   "hooks.hint": "Says so on startup, after an update and when the font changes",
-  "off": "Switched off"
+  "off": "Switched off",
+  "tab.auto": "Auto",
+  "auto.hint": "Auto changes with what is going on: music, agents, downloads, a reminder coming up. Choose what it may show.",
+  "auto.unused": "No display is set to Auto",
+  "pace": "Pace",
+  "pace.20": "Calm",
+  "pace.10": "Normal",
+  "pace.5": "Quick"
 }

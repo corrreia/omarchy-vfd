@@ -18,7 +18,7 @@ Item {
   property bool sessionLocked: false
 
   readonly property var defaults: ({
-    enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, events: "volume,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true,
+    enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true,
     musicBar: "wave", idleMinutes: 10,
     command: "", commandSeconds: 30, protocol: "epson", encoding: "auto", devices: ""
   })
@@ -83,7 +83,11 @@ Item {
   // ---------------------------------------------------------------- what Omarchy reports, from watch.py
   property var omarchy: ({ limits: [], reminders: [], theme: "", recording: 0, awake: false, hooks: false })
   property var traffic: []       // { down, up }, newest last
-  readonly property var pages: (String(setting("top")) + "," + String(setting("bottom"))).split(",")
+  readonly property var smart: String(setting("smart")).split(",")
+  readonly property var pages: {
+    var list = (String(setting("top")) + "," + String(setting("bottom"))).split(",")
+    return list.indexOf("auto") >= 0 ? list.concat(smart) : list
+  }
   function says(event) { return String(setting("events")).split(",").indexOf(event) >= 0 }
   function words(keys) {
     var out = {}
@@ -114,6 +118,11 @@ Item {
     })
   }
   property bool seenOmarchy: false
+  // Averaged over the last few readings, so a single burst is no event.
+  function flow(key) {
+    var last = traffic.slice(-4)
+    return last.length < 4 ? 0 : last.reduce(function(sum, t) { return sum + t[key] }, 0) / last.length
+  }
 
   readonly property var needs: {
     var list = []
@@ -206,6 +215,16 @@ Item {
     }
   }
 
+  // What each display showing "auto" is at, and what began since last time.
+  property var slots: [{ mode: "", until: 0, seen: {} }, { mode: "", until: 0, seen: {} }]
+  property var before: ({ song: "", agents: false })
+  function whatBegan(state) {
+    var song = state.playing ? player.trackArtist + player.trackTitle : ""
+    var began = song && song !== before.song ? "media" : state.agentsBusy && !before.agents ? "agents" : ""
+    before = { song: song, agents: state.agentsBusy }
+    return began
+  }
+
   function render() {
     tick++
     var now = new Date(), next, live = [false, false]
@@ -221,10 +240,17 @@ Item {
     else {
       var state = { playing: !!(player && player.isPlaying), hasMedia: !!player, hasCommand: commandLines.length > 0,
                     hasWeather: !!omarchy.weather, hasLimits: omarchy.limits.length > 0, hasReminder: omarchy.reminders.length > 0 && omarchy.reminders[0].at * 1000 > now.getTime(),
-                    reminderSoon: omarchy.reminders.length > 0 && Math.abs(omarchy.reminders[0].at - 150 - now.getTime() / 1000) <= 150,
+                    reminderIn: omarchy.reminders.length > 0 ? omarchy.reminders[0].at - now.getTime() / 1000 : -1,
+                    video: mediaKind !== "music", cpu: stats.cpu || 0, gpu: stats.gpu || 0, temp: stats.temp || 0,
+                    down: flow("down"), up: flow("up"), rain: omarchy.weather ? omarchy.weather.rain : 0, updates: omarchy.updates === true,
+                    limit: omarchy.limits.reduce(function(most, l) { return Math.max(most, l.percent) }, 0),
                     agentsBusy: agents.some(function(a) { return a.state === "working" || a.state === "blocked" }) }
       var every = Math.max(3, Number(setting("rotateSeconds")) || 10), seconds = now.getTime() / 1000
       var modes = [Vfd.turn(setting("top"), state, seconds, every), Vfd.turn(setting("bottom"), state, seconds, every)]
+      var began = whatBegan(state)
+      // The bottom one chooses first, unless it is fixed: it is where things happen.
+      for (var n = 1; n >= 0; n--)
+        if (modes[n] === "auto") modes[n] = Vfd.pick(slots[n], state, smart, modes[1 - n] === "auto" ? slots[1 - n].mode : modes[1 - n], began, seconds, every)
       next = [screenFor(modes[0], now), screenFor(modes[1], now)]
       live = [modes[0] === "spectrum", modes[1] === "spectrum" && !banner && !alarm]
       if (banner) next[1] = Vfd.text(banner.lines, tick - banner.started)

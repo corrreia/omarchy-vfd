@@ -31,7 +31,7 @@ If the panel says there is no permission: `sudo usermod -aG uucp $USER`, then re
 | Computer | CPU, RAM, temperature and GPU; a CPU graph; network speed; the open window; Omarchy's version, uptime and disk; your own command |
 | Agents | What the coding agents in [herdr](https://herdr.dev) are up to, or how much of each subscription is used |
 
-- **Auto** shows a reminder in its last five minutes, then what is playing, then coding agents while any is busy, then your command if you set one, then system stats.
+- **Auto** looks at what is going on and changes with it. A new song, or an agent setting off, shows at once. Then it goes round what is live (music and the visualizer, busy agents, a download, a hot computer, a reminder within the hour, a nearly used up subscription, likely rain), giving more time to what matters more, and fills quiet moments with the weather, system stats and the rest. A reminder in its last five minutes has it to itself. Two displays on Auto never show the same. You choose what it may use, and its pace.
 - **Take turns** lets a display go through several of these. Ones with nothing to say are passed over.
 - Music, videos and podcasts get an icon of their own. Players do not say which it is, so it is worked out from the program, the address, the album and the window's title. It can be wrong.
 - The **music bar** is a wave (made up from the song's name, not its real sound), a line, a solid bar, or just the time.
@@ -49,7 +49,7 @@ Locked session: only a dim clock. Idle for 10 minutes: blank, which also spares 
 
 ## What it reads
 
-`watch.py` reads the files Omarchy keeps under `~/.local/state/omarchy`, its reminder timers, and `/proc`. It goes online only for the weather, while a display shows it (`wttr.in`, and `geo.omarchy.org` when you set no place, like Omarchy's own panel), and for `omarchy-update-available`, every six hours.
+`watch.py` reads the files Omarchy keeps under `~/.local/state/omarchy`, its reminder timers, and `/proc`. It goes online only for the weather, while a display shows it or Auto may (`wttr.in`, and `geo.omarchy.org` when you set no place, like Omarchy's own panel), and for `omarchy-update-available`, every six hours.
 
 The icons and big digits are our own characters, drawn in `Glyphs.js`. Edit a row of dots there and save to see it change.
 

@@ -70,11 +70,12 @@ BarWidget {
     if (!on) save(display, chosen(display)[0])
   }
   function says(event) { return String(value("events")).split(",").indexOf(event) >= 0 }
-  function flip(event) {
-    var list = String(value("events")).split(",").filter(function(e) { return e !== "" }), at = list.indexOf(event)
+  function flip(event) { flipIn("events", event) }
+  function flipIn(key, event) {
+    var list = String(value(key)).split(",").filter(function(e) { return e !== "" }), at = list.indexOf(event)
     if (at < 0) list.push(event)
     else list.splice(at, 1)
-    save("events", list.join(","))
+    save(key, list.join(","))
   }
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
@@ -266,10 +267,11 @@ BarWidget {
       Row {
         spacing: Style.space(6)
         Repeater {
-          model: ["top", "bottom", "alerts", "settings"]
+          model: ["top", "bottom", "auto", "alerts", "settings"]
           Choice {
             required property string modelData
-            width: Math.floor((column.width - 3 * Style.space(6)) / 4)
+            width: Math.floor((column.width - 4 * Style.space(6)) / 5)
+            horizontalPadding: Style.space(4)
             text: strings.t("tab." + modelData)
             bordered: false
             selected: root.tab === modelData
@@ -332,6 +334,47 @@ BarWidget {
               onClicked: root.save("rotateSeconds", modelData)
             }
           }
+        }
+      }
+
+      // ---------------------------------------------------------------- what "auto" may choose from
+      Column {
+        visible: root.tab === "auto"
+        width: parent.width
+        spacing: Style.space(10)
+        Hint { width: parent.width; text: strings.t("auto.hint") }
+        Flow {
+          width: parent.width
+          spacing: Style.space(6)
+          Repeater {
+            model: ["media", "spectrum", "agents", "limits", "system", "network", "weather", "reminder", "omarchy", "command"]
+            Tile {
+              required property string modelData
+              visible: modelData !== "command" || String(root.value("command")) !== ""
+              glyph: modelData
+              text: strings.t("mode." + modelData)
+              selected: String(root.value("smart")).split(",").indexOf(modelData) >= 0
+              onClicked: root.flipIn("smart", modelData)
+            }
+          }
+        }
+        PanelSeparator { width: parent.width; foreground: Commons.Color.popups.text }
+        Setting {
+          label: strings.t("pace")
+          Repeater {
+            model: [20, 10, 5]
+            Choice {
+              required property int modelData
+              text: strings.t("pace." + modelData)
+              selected: Number(root.value("rotateSeconds")) === modelData
+              onClicked: root.save("rotateSeconds", modelData)
+            }
+          }
+        }
+        Hint {
+          visible: root.chosen("top").indexOf("auto") < 0 && root.chosen("bottom").indexOf("auto") < 0
+          width: parent.width
+          text: strings.t("auto.unused")
         }
       }
 
