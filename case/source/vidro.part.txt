@@ -1,0 +1,20 @@
+partdown 2
+part "Vidro do ecrã" {
+  material "Glass" (density: 0.0025 g/mm3)
+  color "#555a60"
+  bought
+  designation ""
+  use m = part("medidas.part")
+  let y0 = 2.5
+  let y_board = 2 + m.glass_depth + 0.5
+  // rough: the tube's thickness is a guess; only its outline was tested
+  sketch glass_plan on xz(-y0) { outline = rect(187.9, 39.5, center: [103.55, m.glass_z - 19.75]) }
+  glass = extrude(glass_plan, 9, down: true)
+  // Leads that carry the tube on the board.
+  sketch lead_plan on xz(-(y0 + 8.5)) {
+    lead = rect(0.6, 1.2, center: [0, 7])
+    leads = repeat(lead, at: row(from: [27, 0], to: [43, 0], count: 9)) + repeat(lead, at: row(from: [160, 0], to: [180, 0], count: 11))
+  }
+  leads = extrude(lead_plan, y_board - y0 - 8.5, down: true)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

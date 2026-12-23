@@ -1,0 +1,52 @@
+partdown 2
+// Clamps both USB cables side by side. The two halves close round them and go through the window in the lid from inside. A cable tie outside squeezes them and locks them there.
+part "Prensa-cabos" {
+  material "PLA"
+  color "#d3cdbf"
+  made by print(walls: 4, infill: 60)
+  or made by print(process: "SLS"), material "PA12"
+  use m = part("medidas.part")
+  param half: count = 0 in 0..1 "Metade (0 baixo, 1 cima)"
+  // rough: the cables have not been measured
+  param cable_d: length = 4.5 in 2.5..5 "Grossura de cada cabo"
+  param out: length = 9 in 9..15 "Comprimento fora da caixa"
+
+  let y_lid = 2 + m.glass_depth + 0.5 + m.pcb_t + m.comp_h + 1.5
+  let y_out = y_lid + 2 + out
+  let cx = m.pcb_w / 2
+  // why: between the two boards, level with the center of mass, so a tug slides the case instead of tipping it
+  let cz = (m.pcb_h + m.glass_z + 1.6) / 2
+
+  // The wide end stays inside: a pull on the cables lands on the lid, not on the connectors.
+  sketch flange_plan on xz(-(y_lid - 3.2)) { flange = rect(24, 15, center: [cx, cz], corner: 1.5) }
+  flange = extrude(flange_plan, 3, down: true)
+
+  // The neck fills the window in the lid and holds the cables outside.
+  sketch neck_plan on xz(-(y_lid - 1)) { neck = rect(17, 11, center: [cx, cz], corner: 2.5) }
+  neck = extrude(neck_plan, y_out - y_lid + 1, down: true)
+
+  // A groove for a 3.6 mm cable tie. Its far side slopes, to print without support.
+  sketch tie_plan on yz(cx) {
+    low = polygon([[y_lid + 3.6, cz - 7], [y_lid + 3.6, cz - 4.3], [y_lid + 7.6, cz - 4.3], [y_lid + 8.8, cz - 5.5], [y_lid + 8.8, cz - 7]])
+    high = polygon([[y_lid + 3.6, cz + 7], [y_lid + 3.6, cz + 4.3], [y_lid + 7.6, cz + 4.3], [y_lid + 8.8, cz + 5.5], [y_lid + 8.8, cz + 7]])
+  }
+  tie_groove = cut(tie_plan, depth: 40, both: true)
+  sketch tie_side_plan on xy(cz) {
+    a = polygon([[cx - 9.5, y_lid + 3.6], [cx - 7.3, y_lid + 3.6], [cx - 7.3, y_lid + 7.6], [cx - 8.5, y_lid + 8.8], [cx - 9.5, y_lid + 8.8]])
+    b = polygon([[cx + 9.5, y_lid + 3.6], [cx + 7.3, y_lid + 3.6], [cx + 7.3, y_lid + 7.6], [cx + 8.5, y_lid + 8.8], [cx + 9.5, y_lid + 8.8]])
+  }
+  tie_sides = cut(tie_side_plan, depth: 40, both: true)
+
+  // One channel for each cable.
+  sketch channel_plan on xz(-(y_lid - 5)) {
+    one = circle(d: cable_d, center: [cx - cable_d / 2 - 1, cz])
+    two = circle(d: cable_d, center: [cx + cable_d / 2 + 1, cz])
+  }
+  channels = cut(channel_plan)
+
+  // why: each half stops 0.3 short of the middle, so the tie can squeeze the cables
+  seam = split(by: xy(cz - 0.3 + 0.6 * half), half: half)
+
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+  frame print_bed = place(origin: [cx, y_lid - 3.2, cz], z: [0, -1, 0])
+}

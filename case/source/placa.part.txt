@@ -1,0 +1,46 @@
+partdown 2
+part "Placa do ecrã" {
+  material "FR4" (density: 0.00185 g/mm3)
+  color "#2f8a57"
+  bought
+  designation "Placa PC22001P com ecrã VFD 2x20"
+  use m = part("medidas.part")
+  let y0 = 2 + m.glass_depth + 0.5
+  let back = y0 + m.pcb_t
+
+  // The board, with the notch beside the connector.
+  sketch board_plan on xz(-y0) {
+    outline = rect(m.pcb_w, m.pcb_h, center: [m.pcb_w / 2, m.pcb_h / 2], corner: 0.8) - rect(38, 6, center: [101, 2.5])
+  }
+  board = extrude(board_plan, m.pcb_t, down: true)
+  mounts = hole(board.back, at: [[m.hole_x, back, m.hole_z1], [m.hole_x, back, m.hole_z2], [m.pcb_w - m.hole_x, back, m.hole_z1], [m.pcb_w - m.hole_x, back, m.hole_z2]], d: 3.2)
+
+  // rough: part places and heights are read from photos, only to show what must fit
+  sketch coil_plan on yz(33.5) { coil = circle(d: 16, center: [back + m.comp_h - 8, 31]) - circle(d: 7, center: [back + m.comp_h - 8, 31]) }
+  coil = extrude(coil_plan, 9)
+  sketch coil_foot_plan on xz(-(back - 0.3)) { foot = rect(8, 8, center: [38, 31]) }
+  coil_foot = extrude(coil_foot_plan, 2, down: true)
+  sketch big_cap_plan on yz(62) { can = circle(d: 13, center: [back + 6.4, 20]) }
+  big_cap = extrude(big_cap_plan, 22)
+  sketch cans_plan on xz(-(back - 0.3)) {
+    a = circle(d: 10, center: [143, 34])
+    b = circle(d: 8, center: [57.6, 34])
+    c = circle(d: 8, center: [20.6, 21])
+  }
+  cans = extrude(cans_plan, 13, down: true)
+  sketch chips_plan on xz(-(back - 0.3)) {
+    cpu = rect(17.5, 17.5, center: [174, 21])
+    ram = rect(8, 14, center: [190, 29])
+    usb = rect(10, 7, center: [47, 14])
+  }
+  chips = extrude(chips_plan, 3.5, down: true)
+  sketch plug_plan on xz(-(back - 0.3)) { plug = rect(14.8, 5.4, center: [m.usb_x, 3.2]) - rect(12.8, 3.2, center: [m.usb_x, 3.2]) }
+  plug = extrude(plug_plan, 6.3, down: true)
+
+  color coil "#c07a3c"
+  color big_cap "#55575c"
+  color cans "#6a6d73"
+  color chips "#55575c"
+  color plug "#f2f0ea"
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

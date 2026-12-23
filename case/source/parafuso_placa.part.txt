@@ -1,0 +1,14 @@
+partdown 2
+part "Parafuso M3 x 6" {
+  material "304 stainless"
+  color "#b9bcc1"
+  bought
+  designation "ISO 7045 M3 x 6"
+  sketch head_plan on xy { head = circle(d: 5.5) }
+  head = extrude(head_plan, 2.2)
+  sketch shank_plan on xy(0.1) { shank = circle(d: 3) }
+  shank = extrude(shank_plan, 6.1, down: true)
+  sketch drive_plan on head.top { cross = rect(3, 0.7) + rect(0.7, 3) }
+  drive = cut(drive_plan, depth: 1.2)
+  frame seat = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

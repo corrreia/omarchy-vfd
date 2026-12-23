@@ -1,0 +1,23 @@
+partdown 2
+// Shared sizes: the board as measured from the test pieces, and the case around it.
+part "Medidas" {
+  material "PLA"
+  param pcb_w: length = 203.6 in 195..215 "Comprimento da placa"
+  param pcb_h: length = 39.8 in 35..45 "Altura da placa"
+  param pcb_t: length = 1.6 in 1..2 "Espessura da placa"
+  param hole_x: length = 3.8 in 3..5 "Furo até à ponta da placa"
+  param hole_z1: length = 16.95 in 10..25 "Furo de baixo até ao lado do conector"
+  param hole_z2: length = 27.95 in 20..35 "Furo de cima até ao lado do conector"
+  // rough: not measured yet, estimated from photos
+  param glass_depth: length = 12.5 in 9..20 "Frente do vidro até à placa"
+  // rough: not measured yet, estimated from photos
+  param comp_h: length = 16.5 in 12..25 "Altura da bobina de cobre"
+  param glass_z: length = 45.25 in 40..50 "Topo do vidro"
+  // why: the printed test frame dropped over the glass, so the glass stays below this
+  param glass_max: length = 198.9 in 190..203 "Limite direito do vidro"
+  // why: the display is heavy, so its right end is screwed down too, just past the edge of the board
+  param end_room: length = 4.8 in 4.8..8 "Espaço para os parafusos da direita"
+  param usb_x: length = 51.6 in 40..60 "Centro do conector branco"
+  sketch plan on xy { outline = rect(10, 10) }
+  block = extrude(plan, 1)
+}

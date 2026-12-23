@@ -1,0 +1,17 @@
+partdown 2
+part "Caracteres acesos" {
+  material "Glass" (density: 0.0025 g/mm3)
+  color "#5fe3c4"
+  bought
+  designation ""
+  // The two rows of twenty characters, drawn on the glass so they show.
+  sketch text_plan on xz(-2.5) {
+    digit = rect(5.2, 8.6, center: [27.6, 21.6])
+    digits = repeat(digit, at: grid(center: [74.8, 5.55], count: [20, 2], step: [7.874, 11.1]))
+    // A hairline joins them into one piece.
+    joined = rect(152, 0.25, center: [102.4, 17.6]) + rect(152, 0.25, center: [102.4, 28.7]) + rect(0.25, 11.2, center: [27.6, 23.1])
+    lit = digits + joined
+  }
+  digits = extrude(text_plan, 0.1)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

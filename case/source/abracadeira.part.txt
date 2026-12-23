@@ -1,0 +1,17 @@
+partdown 2
+part "Abraçadeira de nylon" {
+  material "PA66" (density: 0.00114 g/mm3)
+  color "#5b6068"
+  bought
+  designation "Abraçadeira de nylon 3,6 x 140 mm"
+  use m = part("medidas.part")
+  let y0 = 2 + m.glass_depth + 0.5 + m.pcb_t + m.comp_h + 1.5 + 3.8
+  let cx = m.pcb_w / 2
+  let cz = (m.pcb_h + m.glass_z + 1.6) / 2
+  sketch band_plan on xz(-y0) { ring = rect(17, 11, center: [cx, cz], corner: 1.4) - rect(14.6, 8.6, center: [cx, cz]) }
+  band = extrude(band_plan, 3.6, down: true)
+  // rough: the lock of the tie, only to show where it sits
+  sketch lock_plan on xz(-(y0 - 0.2)) { lock = rect(6, 3.6, center: [cx, cz + 7.1]) }
+  lock = extrude(lock_plan, 4, down: true)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

@@ -1,0 +1,6 @@
+partdown 2
+assembly "Caixa para dois ecrãs VFD" {
+  // One screen above the other, standing on the desk.
+  use stacked = assembly("empilhada.asm")
+  joint stand = fixed(world, stacked.body.base, same_way: true, offset_a: place(origin: [-101.8, 0, 3.2], z: [0, 0, 1]))
+}

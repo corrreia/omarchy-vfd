@@ -1,0 +1,95 @@
+"""Runs bridge.py against two fake displays (ptys that understand the commands) and Vfd.js under node."""
+import json, os, pty, re, subprocess, sys, time, tty, select
+here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
+
+class Fake:
+    def __init__(s, cd): s.m, s.s = pty.openpty(); tty.setraw(s.s); s.path = os.ttyname(s.s); s.buf = b""; s.cd = cd; s.bright = None
+    NAMES = {0: "cp437", 2: "cp850", 3: "cp860", 4: "cp863", 5: "cp865"}
+    def pump(s, secs=.4):
+        end = time.time() + secs
+        while time.time() < end:
+            if select.select([s.m], [], [], .05)[0]: s.buf += os.read(s.m, 4096)
+        rows, x, y, b, i = [[" "] * 20, [" "] * 20], 0, 0, s.buf, 0
+        table, own, slots = "ascii", False, {}
+        while i < len(b):
+            if b[i:i+2] == b"\x1b@": i += 2; rows = [[" "] * 20, [" "] * 20]
+            elif s.cd and b[i:i+2] == b"\x1bQ": rows[b[i+2] - 65][:] = b[i+3:i+23].decode("ascii"); assert b[i+23] == 13; i += 24
+            elif s.cd and b[i:i+2] == b"\x1b\x11": i += 2
+            elif s.cd and b[i:i+2] == b"\x1b_": i += 3
+            elif s.cd and b[i:i+2] == b"\x1b*": s.bright = b[i+2]; i += 3
+            elif b[i:i+2] == b"\x1b%": own = b[i+2] == 1; i += 3
+            elif b[i:i+2] == b"\x1b&": assert b[i+2] == 1 and b[i+3] == b[i+4] and b[i+5] == 5; slots = {b[i+3]: b[i+6:i+11]}; i += 11  # it only remembers one
+            elif b[i:i+2] == b"\x1bt": table = s.NAMES[b[i+2]]; i += 3
+            elif b[i:i+2] == b"\x1f\x01": i += 2
+            elif b[i:i+2] == b"\x1fC": i += 3
+            elif b[i:i+2] == b"\x1fX": s.bright = b[i+2]; i += 3
+            elif b[i:i+2] == b"\x1f$": x, y = b[i+2] - 1, b[i+3] - 1; i += 4
+            elif b[i] == 12: rows = [[" "] * 20, [" "] * 20]; i += 1
+            else:
+                assert b[i] >= 32, (i, b[i:i+6]); rows[y][x] = names.get(slots.get(b[i]), "¿") if own else b[i:i+1].decode(table); i += 1; x += 1
+                if x == 20: x, y = 0, 1 - y
+        return ["".join(r) for r in rows]
+
+sys.path.insert(0, root); import bridge; names = {v: k for k, v in bridge.GLYPHS.items()}; assert len(bridge.GLYPHS) > 15  # wave pieces may look alike
+
+for proto in ("epson", "cd5220"):
+    a, b = Fake(proto == "cd5220"), Fake(proto == "cd5220")
+    p = subprocess.Popen([sys.executable, root + "/bridge.py", "--devices", a.path + "," + b.path, "--protocol", proto], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def frame(s, n): p.stdin.write((json.dumps({"screens": s, "brightness": n}) + "\n").encode()); p.stdin.flush()
+    pt = proto == "epson"
+    frame([["16:04:32", "TERÇA 23 MARÇO"], ["Ação – “olá” 日", "█▌♪▀■─ ãõÃÕ Åø ▁╭"]], 4)
+    want = [["16:04:32", "TERÇA 23 MARÇO"], ['Ação - "olá" ?', "█▌♪▀■─ ãõÃÕ Åø ▁╭"]] if pt else [["16:04:32", "TERCA 23 MARCO"], ['Acao - "ola" ?', None]]
+    for fake, lines in zip((a, b), want):
+        got = fake.pump()
+        for g, w in zip(got, lines): assert w is None or g == w.ljust(20), (g, w)
+    assert b.bright == 4
+    n = len(a.buf); frame([["16:04:33", "TERÇA 23 MARÇO"], ["", ""]], 4); a.pump(); assert 0 < len(a.buf) - n <= 24, "only the changed line is sent"
+    frame([["\x1b@\x0c bad", ""], ["", ""]], 1); assert a.pump()[0] == " @  bad".ljust(20), "control characters never reach the display"
+    if pt:  # far more shapes than the one it remembers
+        many = "".join(names[v] for v in list(names)[:40]); frame([[many[:20], many[20:]], ["", ""]], 1); assert a.pump(.8) == [many[:20], many[20:]]
+    p.stdin.close(); p.wait(5); assert a.pump() == [" " * 20] * 2, "cleared on exit"
+    out = [json.loads(l) for l in p.stdout.read().decode().splitlines()]
+    assert [d["ok"] for d in next(m for m in out if m["type"] == "status")["displays"]] == [True, True]
+    assert any(m["type"] == "stats" and m["ram"] for m in out)
+    print("ok bridge", proto)
+# A stand-in for herdr's socket: one request a connection, like the real one.
+import socket, tempfile, threading
+RULE = "─" * 40
+SCREENS = {"w1:p2": f"some output, ok?\n{RULE}\n Bash command\n\n   npm test\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel",
+           "w1:p3": f"{RULE}\n ☐ Base de dados\n\n│ Qual queres usar, D1 ou KV? │\n\n❯ 1. D1\n  2. KV\n", "w1:p4": "nothing here"}
+def fake_herdr(folder, listing):
+    os.makedirs(folder + "/herdr"); s = socket.socket(socket.AF_UNIX); s.bind(folder + "/herdr/herdr.sock"); s.listen()
+    def serve():
+        while True:
+            c, _ = s.accept(); q = json.loads(c.makefile().readline()); assert set(q) == {"id", "method", "params"}
+            r = {"type": "agent_list", "agents": listing()} if q["method"] == "agent.list" else {"type": "pane_read", "read": {"text": SCREENS[q["params"]["target"]]}}
+            assert q["method"] in ("agent.list", "agent.read"), "only ever reads"
+            c.sendall((json.dumps({"id": q["id"], "result": r}) + "\n").encode()); c.close()
+    threading.Thread(target=serve, daemon=True).start()
+def agent(n, state, cwd, seq=1, **more): return {"terminal_id": "t%d" % n, "agent": "claude", "agent_status": state, "pane_id": "w1:p%d" % n, "cwd": cwd, "state_change_seq": seq, **more}
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["XDG_CONFIG_HOME"] = tmp; watch = bridge.Agents(); assert watch.read() == []
+        now = [agent(1, "working", "/w/celeiro"), agent(2, "blocked", "/w/site/"), agent(3, "blocked", "/w/api"), agent(4, "blocked", "/w/x", name="revisor"), agent(5, "unknown", "/")]
+        fake_herdr(tmp, lambda: now); got = watch.read()
+        assert [(a["name"], a["state"], a["asks"]) for a in got] == [("celeiro", "working", ""), ("site", "blocked", "Bash command: npm test"), ("api", "blocked", "Qual queres usar, D1 ou KV?"), ("revisor", "blocked", "")], got
+        assert watch.read() == got, "steady while nothing changes"; print("ok agents")
+
+js = open(root + "/Vfd.js").read().replace(".pragma library", "") + r'''
+const A=require("assert"); const ok=s=>s.forEach(l=>A.equal(l.length,20,JSON.stringify(l)));
+const days=["segunda-feira","terça-feira","quarta-feira","quinta-feira","sexta-feira","sábado","domingo","Wednesday","Donnerstag"], months=["fevereiro","setembro","novembro","dezembro","September"];
+for(const d of days)for(const m of months)ok(clock("23:59:59",d,31,m));
+A.equal(clock("16:04:32","quarta-feira",23,"dezembro")[1].trim(),"QUARTA 23 DEZEMBRO");
+for(let t=0;t<200;t++){ok(media({title:"A very long song title indeed",artist:"Some artist",playing:true,position:t*40,length:7800},t));ok(text(["short","a much longer line that must scroll"],t))}
+ok(media({title:"x",playing:true,position:3,length:0},0));ok(system({}));ok(system({cpu:100,ram:7.4,temp:104.6,gpu:0}));
+A.equal(resolve("auto",{playing:true}),"media");A.equal(resolve("auto",{hasCommand:true}),"command");A.equal(resolve("auto",{}),"system");A.equal(resolve("media",{}),"clock");
+A.deepEqual(notification(JSON.stringify({type:"method_call",member:"Notify",interface:"org.freedesktop.Notifications",payload:{data:["Telegram",0,"","Olá\nmundo","body"]}})),["✉ TELEGRAM","Olá mundo"]);
+A.equal(notification("junk"),null);
+for(let h=0;h<24;h++)ok(bigclock((h<10?"0":"")+h+":"+(10+h*2),h%2));for(const v of [[],[100],[0,30,60,90,100]])ok(graph("CPU",v));for(const t of Object.values(DIGITS))for(const r of t)A.equal(r.length,3);for(let p=-.1;p<=1.1;p+=.03)for(const f of [bar,line,wave])A.equal(f(p,9,"x").length,9);for(const style of ["wave","line","bar","none",undefined])ok(media({title:"a",playing:true,position:50,length:99,style},0));
+A.notEqual(wave(1,10,"a"),wave(1,10,"b"));
+const W={none:"SEM AGENTES",blocked:"PRECISA",done:"pronto",idle:"parado"},L=[{name:"celeiro",state:"working",since:0},{name:"celeiro",state:"idle",since:0},{name:"um-nome-mesmo-muito-comprido",state:"blocked",since:0},{name:"api",state:"done",since:0}];
+for(let t=0;t<40;t++){ok(agents(L,W,t,72e4));ok(agents([],W,t,0));ok(agents(L.slice(0,1),W,t,9e9));ok(needs({name:"celeiro",asks:"Bash command: npm test"},"x",t))}
+A.equal(agents(L,W,0,72e4)[0][0],"⚠");A.equal(resolve("auto",{agentsBusy:true}),"agents");A.equal(resolve("auto",{agentsBusy:true,playing:true}),"media");
+console.log("ok Vfd.js"); console.log(clock("16:04:32","quarta-feira",23,"dezembro").concat(bigclock("16:28",true),bigclock("03:47",true),bigclock("19:56",true),graph("CPU",[5,10,30,60,80,100,70,40,20,55]),media({title:"Teardrop",artist:"Massive Attack",playing:true,position:83,length:330},0),system({cpu:12,ram:43,temp:54,gpu:31}),agents(L,W,0,72e4),agents(L,W,16,72e4),needs({name:"celeiro",asks:"Bash command: npm test"},"",0)).map(l=>"|"+l+"|").join("\n"))
+'''
+print(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)

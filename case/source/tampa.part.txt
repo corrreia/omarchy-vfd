@@ -1,0 +1,62 @@
+partdown 2
+part "Tampa" {
+  material "PLA"
+  color "#d3cdbf"
+  made by print(walls: 3, infill: 20)
+  or made by print(process: "SLS"), material "PA12"
+  use m = part("medidas.part")
+  param rows: count = 2 in 1..2 "Ecrãs empilhados"
+  param joint_exit: count = 0 in 0..1 "Saída única dos cabos"
+  param wall: length = 2.4 in 1.6..4 "Paredes"
+  param right_wall: length = 2.4 in 1.6..6 "Parede direita"
+  param face: length = 2 in 1.2..3 "Frente"
+  param clr: length = 0.8 in 0.4..2 "Folga à volta da placa"
+  param thick: length = 2 in 1.6..4 "Espessura"
+
+  let y_pcb = face + m.glass_depth + 0.5
+  let y_lid = y_pcb + m.pcb_t + m.comp_h + 1.5
+  let pitch = m.glass_z + 1.6
+  let top = m.glass_z + (rows - 1) * pitch
+  let boss_z = m.glass_z - 2
+
+  // The back plate.
+  sketch plate_plan on xz(-y_lid) {
+    outline = rect(m.pcb_w + clr + m.end_room + wall + right_wall, top + 2 * clr + 2 * wall, center: [(m.pcb_w + m.end_room - clr + right_wall - wall) / 2, top / 2], corner: 3)
+  }
+  plate = extrude(plate_plan, thick, down: true)
+
+  // A port behind each connector, slots for a cable tie, and vents over the warm parts.
+  // why: the user wants both cables of the stacked case to leave together, so joint_exit swaps the ports for one window.
+  let away = 1000 * joint_exit
+  sketch openings_plan on xz(-y_lid) {
+    port = slot(from: [m.usb_x - 4.5 + away, 8], to: [m.usb_x + 4.5 + away, 8], width: 10)
+    tie = rect(1.5, 4, center: [m.usb_x - 2.7 + away, 18]) + rect(1.5, 4, center: [m.usb_x + 2.7 + away, 18])
+    vent = slot(from: [0, 12], to: [0, 34], width: 2.6)
+    vents = repeat(vent, at: row(from: [16, 0], to: [27.6, 0], count: 2)) + repeat(vent, at: row(from: [74, 0], to: [190, 0], count: 11))
+    one = port + tie + vents
+    all = repeat(one, at: grid(center: [0, (rows - 1) * pitch / 2], count: [1, rows], step: [1, pitch]))
+    window = rect(17.4, 11.4, center: [m.pcb_w / 2 + 1000 - away, (m.pcb_h + pitch) / 2], corner: 2.5)
+    more_vents = repeat(vent, at: grid(center: [50.8 + 1000 - away, pitch / 2], count: [3, 2], step: [11.6, pitch]))
+  }
+  openings = cut(openings_plan)
+
+  // Holes for the lid screws.
+  // why: the user has screws with a flat-bottomed head, so no countersink
+  screws_left = hole(plate.back, at: grid(center: [-(3.2), boss_z + (rows - 1) * pitch / 2], count: [1, rows], step: [1, pitch]), d: 3.4)
+  screws_right = hole(plate.back, at: grid(center: [-(m.pcb_w + m.end_room - 3.2), boss_z + (rows - 1) * pitch / 2], count: [1, rows], step: [1, pitch]), d: 3.4)
+
+  // Two tongues with a bump that clicks into the floor of the case.
+  sketch tongue_plan on yz(24) {
+    tongue = polygon([[y_lid + 1, -clr + 0.25], [y_lid - 2, -clr + 0.25], [y_lid - 2.9, -clr - 0.75], [y_lid - 3.8, -clr - 0.75], [y_lid - 4.7, -clr + 0.25], [y_lid - 5, -clr + 0.25], [y_lid - 5, -clr + 1.75], [y_lid + 1, -clr + 1.75]])
+  }
+  tongue_a = extrude(tongue_plan, 12)
+  sketch tongue_b_plan on yz(170) {
+    tongue = polygon([[y_lid + 1, -clr + 0.25], [y_lid - 2, -clr + 0.25], [y_lid - 2.9, -clr - 0.75], [y_lid - 3.8, -clr - 0.75], [y_lid - 4.7, -clr + 0.25], [y_lid - 5, -clr + 0.25], [y_lid - 5, -clr + 1.75], [y_lid + 1, -clr + 1.75]])
+  }
+  tongue_b = extrude(tongue_b_plan, 12)
+
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+  frame print_bed = place(origin: [100, y_lid + thick, 25], z: [0, 1, 0])
+  frame lid_screws_left = axis(screws_left, at: plate.back)
+  frame lid_screws_right = axis(screws_right, at: plate.back)
+}

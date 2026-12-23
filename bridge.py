@@ -1,0 +1,515 @@
+#!/usr/bin/env python3
+"""Owns the serial side of the VFD plugin. Standard library only.
+
+stdin   one JSON object a line: {"screens": [["top","bottom"], ...], "brightness": 1-4}
+        where a screen may be "spectrum" instead, which is drawn here to keep up with the sound
+stdout  one JSON object a line: {"type": "status", ...} {"type": "stats", ...} and {"type": "agents", ...}
+
+Only PL-2303 adapters (USB vendor 067b) are opened unless --devices names paths, so it
+never writes to a Zigbee stick or a dev board that happens to be plugged in.
+"""
+import argparse, cmath, errno, fcntl, glob, json, math, operator, os, re, select, signal, socket, struct, subprocess, sys, termios, time, unicodedata
+
+COLS, VENDOR = 20, "067b"
+SWAPS = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
+         "\u2026": "...", "\u20ac": "EUR", "\u2022": "*", "\u00df": "ss", "\u00d8": "O", "\u00f8": "o",
+         "█": "#", "━": "=", "●": "O", "─": "-", "\ue000": ".", **{chr(0xE001 + i): "#" for i in range(24)}}
+
+
+def say(**message):
+    try:
+        print(json.dumps(message), flush=True)
+    except BrokenPipeError:
+        sys.exit(0)
+
+
+# ESC t numbers, seen working on the displays. The power-on one first; a line may mix them.
+TABLES = [(0, "cp437"), (3, "cp860"), (2, "cp850"), (5, "cp865"), (4, "cp863")]
+
+
+def load_glyphs():
+    """{character: five column bytes}, from the table the panel uses too."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Glyphs.js"), encoding="utf-8") as f:
+            art = json.loads(f.read().split("var GLYPHS =", 1)[1])
+        return {char: bytes(sum((TOP_DOT >> y if TOP_DOT > 1 else 1 << y) for y in range(7) if rows[y][x] == "#")
+                            for x in range(5)) for char, rows in art.items()}
+    except (OSError, ValueError, IndexError, AttributeError, TypeError):
+        return {}
+
+
+# The bit that lights the top dot of a column. Seen upright on the displays.
+TOP_DOT = 64
+GLYPHS = load_glyphs()
+SLOT = 0x2E  # the code ours borrow, one at a time; a full stop, should one ever get lost
+
+
+def cell(char, tables):
+    """(table, byte) for a character the display can draw, else None."""
+    if " " <= char <= "~":
+        return None, ord(char)
+    if ord(char) < 0xA0:
+        return None, 0x20
+    if tables and char in GLYPHS:
+        return "own", char
+    for number, name in tables:
+        try:
+            return number, char.encode(name)[0]
+        except UnicodeEncodeError:
+            pass
+    return None
+
+
+def layout(text, charset):
+    """Exactly COLS cells of (table, byte), or ("own", character) for one of ours."""
+    tables = [] if charset == "ascii" else TABLES
+    cells = []
+    for char in unicodedata.normalize("NFC", str(text)):
+        found = cell(char, tables)
+        if found:
+            cells.append(found)
+            continue
+        char = SWAPS.get(char, char)
+        plain = unicodedata.normalize("NFKD", char).encode("ascii", "ignore")
+        # Drop bare combining marks, show anything else unknown as "?"
+        cells += [(None, c) for c in (plain or (b"" if unicodedata.combining(char) else b"?"))]
+    return (cells + [(None, 0x20)] * COLS)[:COLS]
+
+
+class Protocol:
+    def __init__(self, name, charset):
+        self.cd = name == "cd5220"
+        self.charset = "ascii" if self.cd else charset  # the tables above are ESC/POS ones
+
+    def start(self):
+        return b"\x1b@" + self.modes() + b"\x0c"
+
+    def modes(self):
+        """Overwrite mode, cursor off, character table. Safe to repeat over a picture."""
+        table = b"" if self.charset == "ascii" else b"\x1bt" + bytes([TABLES[0][0]])
+        return (b"\x1b\x11\x1b_\x00" if self.cd else b"\x1f\x01\x1fC\x00") + table
+
+    def brightness(self, level):
+        return (b"\x1b*" if self.cd else b"\x1fX") + bytes([max(1, min(4, int(level)))])
+
+    def draw(self, before, after, taught):
+        """Bytes that turn one picture (two rows of cells, or None) into another, and the character left taught.
+
+        A display remembers a single character of ours at a time, but what is on the glass keeps its shape.
+        So each one is taught, drawn everywhere it goes, and then makes room for the next."""
+        if self.cd:
+            return b"".join(b"\x1bQ" + b"AB"[row:row + 1] + bytes(c for _, c in after[row]) + b"\r"
+                            for row in (0, 1) if not before or before[row] != after[row]), None
+        changed = [(row, x) for row in (0, 1) for x in range(COLS) if not before or before[row][x] != after[row][x]]
+        out, table, last, own = bytearray(), TABLES[0][0], None, {}
+
+        def move(row, x):
+            nonlocal last
+            if last != (row, x - 1):
+                out.extend(b"\x1f$" + bytes([x + 1, row + 1]))
+            last = (row, x)
+
+        for row, x in changed:
+            number, value = after[row][x]
+            if number == "own":
+                own.setdefault(value, []).append((row, x))
+                continue
+            move(row, x)
+            if number not in (None, table):
+                table = number
+                out += b"\x1bt" + bytes([number])
+            out.append(value)
+        if table != TABLES[0][0]:
+            out += b"\x1bt" + bytes([TABLES[0][0]])
+        if own:
+            out += b"\x1b%\x01"
+            for char in sorted(own, key=lambda c: c != taught):  # the one it still knows goes first
+                if char != taught:
+                    # ESC & 1 from to, a column count (undocumented for this family, but needed), the columns.
+                    out += b"\x1b&\x01" + bytes([SLOT, SLOT, 5]) + GLYPHS[char]
+                    taught = char
+                for row, x in own[char]:
+                    move(row, x)
+                    out.append(SLOT)
+            out += b"\x1b%\x00"
+        return bytes(out), taught
+
+
+class Display:
+    def __init__(self, path, protocol, speed):
+        self.path, self.protocol, self.shown, self.level, self.taught = path, protocol, None, None, None
+        self.redraw = time.monotonic() + 15
+        self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        try:
+            attrs = termios.tcgetattr(self.fd)
+            attrs[0] = attrs[1] = attrs[3] = 0
+            attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+            attrs[4] = attrs[5] = getattr(termios, "B%d" % speed)
+            termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+            self.write(protocol.start())
+        except Exception:
+            os.close(self.fd)
+            raise
+
+    def write(self, data):
+        deadline = time.monotonic() + 1
+        while data:
+            _, ready, _ = select.select([], [self.fd], [], max(0, deadline - time.monotonic()))
+            if not ready:
+                raise OSError(errno.ETIMEDOUT, "display stopped accepting data")
+            data = data[os.write(self.fd, data):]
+
+    def busy(self):
+        """Still sending? At 9600 baud a fast picture would otherwise fall further and further behind."""
+        try:
+            return struct.unpack("i", fcntl.ioctl(self.fd, termios.TIOCOUTQ, b"\0" * 4))[0] > 24
+        except OSError:
+            return False
+
+    def show(self, lines, level):
+        # A full redraw now and then puts right whatever a knock or a glitch did to the picture.
+        if time.monotonic() >= self.redraw:
+            self.redraw = time.monotonic() + 15
+            self.shown = self.level = self.taught = None
+            self.write(self.protocol.modes())
+        if level != self.level:
+            self.write(self.protocol.brightness(level))
+            self.level = level
+        picture = [layout(lines[row] if row < len(lines) else "", self.protocol.charset) for row in (0, 1)]
+        if picture != self.shown:
+            data, self.taught = self.protocol.draw(self.shown, picture, self.taught)
+            self.write(data)
+            self.shown = picture
+
+    def close(self, clear=False):
+        try:
+            if clear:
+                self.write(b"\x0c")
+                termios.tcdrain(self.fd)
+        except (OSError, termios.error):
+            pass
+        try:
+            os.close(self.fd)
+        except OSError:
+            pass
+
+
+def usb_vendor(path):
+    node = os.path.realpath("/sys/class/tty/%s/device" % os.path.basename(os.path.realpath(path)))
+    while len(node) > 1:
+        try:
+            with open(os.path.join(node, "idVendor")) as f:
+                return f.read().strip().lower()
+        except OSError:
+            node = os.path.dirname(node)
+    return ""
+
+
+def find():
+    """By USB port, so each display keeps its place across reboots. One path per tty."""
+    seen, found = set(), []
+    for path in sorted(glob.glob("/dev/serial/by-path/*")) + sorted(glob.glob("/dev/ttyUSB*")):
+        real = os.path.realpath(path)
+        if real not in seen and usb_vendor(path) == VENDOR:
+            seen.add(real)
+            found.append(path)
+    return found[:2]
+
+
+class Spectrum:
+    """Twenty bands of whatever is playing, from the sound card's monitor. Runs only while a display shows it."""
+    RATE, SIZE, FPS = 11025, 1024, 10
+
+    def __init__(self):
+        self.proc, self.data, self.retry, self.peak, self.levels = None, b"", 0.0, 1.0, [0.0] * COLS
+        self.next = 0.0
+        self.window = [0.5 - 0.5 * math.cos(2 * math.pi * i / (self.SIZE - 1)) for i in range(self.SIZE)]
+        edges = [50 * 100 ** (i / COLS) * self.SIZE / self.RATE for i in range(COLS + 1)]
+        # Treble carries less energy, so it gets a lift.
+        self.bands = [(int(lo + 0.5), max(int(lo + 0.5) + 1, int(hi + 0.5)), (i + 2) ** 0.5)
+                      for i, (lo, hi) in enumerate(zip(edges, edges[1:]))]
+
+    @staticmethod
+    def fft(x):
+        if len(x) == 1:
+            return x
+        even, odd = Spectrum.fft(x[::2]), Spectrum.fft(x[1::2])
+        turned = list(map(operator.mul, TURNS[len(x)], odd))
+        return list(map(operator.add, even, turned)) + list(map(operator.sub, even, turned))
+
+    def run(self, wanted):
+        if self.proc and self.proc.poll() is not None:
+            self.proc, self.retry = None, time.monotonic() + 5
+        if wanted and not self.proc and time.monotonic() >= self.retry:
+            try:
+                self.proc = subprocess.Popen(
+                    ["parec", "--device=@DEFAULT_MONITOR@", "--rate=%d" % self.RATE, "--channels=1", "--format=s16le",
+                     "--latency-msec=50"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+                os.set_blocking(self.proc.stdout.fileno(), False)
+            except OSError:
+                self.retry = time.monotonic() + 30
+        elif not wanted and self.proc:
+            self.stop()
+
+    def stop(self):
+        if self.proc:
+            self.proc.terminate()
+            self.proc.wait()
+            self.proc.stdout.close()
+        self.proc, self.data, self.levels = None, b"", [0.0] * COLS
+
+    def feed(self):
+        try:
+            self.data = (self.data + (self.proc.stdout.read() or b""))[-2 * self.SIZE:]
+        except OSError:
+            pass
+
+    def rows(self):
+        """Fourteen dots high over both lines; bars jump up and sink back."""
+        count = len(self.data) // 2
+        wave = struct.unpack("<%dh" % count, self.data[:2 * count])
+        if count < self.SIZE:
+            wave = (0,) * (self.SIZE - count) + wave
+        bins = list(map(abs, self.fft(list(map(operator.mul, wave, self.window)))))
+        found = [max(bins[lo:hi]) * gain for lo, hi, gain in self.bands]
+        # Follow the volume, but do not blow silence up into noise.
+        self.peak = max(max(found), self.peak * 0.985, 40000.0)
+        for i, value in enumerate(found):
+            db = 20 * math.log10(max(value, 1.0) / self.peak)
+            self.levels[i] = max(14 * (1 + db / 36), self.levels[i] - 1.6, 0.0)
+        heights = [min(14, int(level + 0.5)) for level in self.levels]
+        return ["".join(LEVELS[max(0, h - 7)] for h in heights), "".join(LEVELS[min(7, h)] for h in heights)]
+
+
+TURNS = {n: [cmath.exp(-2j * math.pi * k / n) for k in range(n // 2)] for n in (2 ** i for i in range(1, 11))}
+LEVELS = " ▂▂▄▄▆▆█"  # only two of these need teaching, which keeps the frames coming at 9600 baud
+
+
+class Agents:
+    """What the coding agents in herdr are up to. Asks its local socket; only ever reads."""
+
+    def __init__(self):
+        self.seen, self.asking = {}, {}
+
+    @staticmethod
+    def sockets():
+        base = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "herdr")
+        return [os.path.join(base, "herdr.sock")] + sorted(glob.glob(os.path.join(base, "sessions", "*", "herdr.sock")))[:8]
+
+    @staticmethod
+    def ask(path, method, params):
+        """One request a connection, one JSON line back. None when herdr is not running."""
+        data, deadline = b"", time.monotonic() + 0.5
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(0.5)
+                s.connect(path)
+                s.sendall((json.dumps({"id": "vfd", "method": method, "params": params}) + "\n").encode())
+                while not data.endswith(b"\n") and len(data) < 4000000 and time.monotonic() < deadline:
+                    chunk = s.recv(65536)
+                    if not chunk:
+                        break
+                    data += chunk
+            return json.loads(data).get("result")
+        except (OSError, ValueError, AttributeError):
+            return None
+
+    @staticmethod
+    def question(screen):
+        """The question at the bottom of an agent's terminal, or what it wants permission for."""
+        lines = [re.sub(r"^[\s│┃|❯>]+|[\s│┃|]+$", "", l) for l in str(screen).split("\n")][-60:]
+        at = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].endswith("?")), None)
+        if at is None:
+            return ""
+        if not re.match(r"(?i)(do you want|would you like|allow|proceed|continue|are you sure)", lines[at]):
+            return lines[at][:160]
+        above = []
+        for line in reversed(lines[max(0, at - 14):at]):
+            if re.match(r"[─━═╌╭┌▔-]{3}", line):
+                break
+            if line:
+                above.insert(0, line)
+        return ": ".join(above[:2])[:160] or lines[at][:160]
+
+    def read(self):
+        found, keys = [], set()
+        for path in self.sockets():
+            result = self.ask(path, "agent.list", {}) if os.path.exists(path) else None
+            for a in (result or {}).get("agents") or []:
+                state, pane = a.get("agent_status"), a.get("pane_id")
+                if state not in ("working", "blocked", "done", "idle") or not pane:
+                    continue
+                key = path + pane
+                keys.add(key)
+                mark = (state, a.get("state_change_seq"))
+                if self.seen.get(key, (None,))[0] != mark:
+                    self.seen[key] = (mark, int(time.time()))
+                    self.asking.pop(key, None)
+                if state == "blocked" and not self.asking.get(key):
+                    screen = self.ask(path, "agent.read", {"target": pane, "source": "visible"})
+                    self.asking[key] = self.question(((screen or {}).get("read") or {}).get("text") or "")
+                folder = os.path.basename(str(a.get("foreground_cwd") or a.get("cwd") or "").rstrip("/"))
+                kind = str(a.get("display_agent") or a.get("agent") or "agent")
+                found.append({"key": key, "name": str(a.get("name") or folder or kind)[:40], "kind": kind[:20], "state": state,
+                              "since": self.seen[key][1], "asks": self.asking.get(key, "") if state == "blocked" else ""})
+        self.seen = {k: v for k, v in self.seen.items() if k in keys}
+        return found[:32]
+
+
+class Stats:
+    def __init__(self):
+        self.last = None
+        self.nvidia = True
+
+    @staticmethod
+    def temperature():
+        best = None
+        for name in glob.glob("/sys/class/hwmon/hwmon*/name"):
+            try:
+                with open(name) as f:
+                    if f.read().strip() not in ("k10temp", "coretemp", "zenpower"):
+                        continue
+                with open(os.path.join(os.path.dirname(name), "temp1_input")) as f:
+                    best = int(f.read()) / 1000
+            except (OSError, ValueError):
+                pass
+        return best
+
+    def gpu(self):
+        for path in glob.glob("/sys/class/drm/card*/device/gpu_busy_percent"):
+            try:
+                with open(path) as f:
+                    return float(f.read())
+            except (OSError, ValueError):
+                pass
+        if self.nvidia:
+            try:
+                out = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+                                     capture_output=True, text=True, timeout=2)
+                return float(out.stdout.split("\n")[0])
+            except FileNotFoundError:
+                self.nvidia = False
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                pass
+        return None
+
+    def read(self):
+        cpu = ram = None
+        try:
+            with open("/proc/stat") as f:
+                n = [int(x) for x in f.readline().split()[1:9]]
+            now = (sum(n), n[3] + n[4])
+            if self.last and now[0] > self.last[0]:
+                cpu = 100 * (1 - (now[1] - self.last[1]) / (now[0] - self.last[0]))
+            self.last = now
+            with open("/proc/meminfo") as f:
+                mem = {l.split(":")[0]: int(l.split()[1]) for l in f}
+            ram = 100 * (1 - mem["MemAvailable"] / mem["MemTotal"])
+        except (OSError, ValueError, KeyError, IndexError):
+            pass
+        return {"cpu": cpu, "ram": ram, "temp": self.temperature(), "gpu": self.gpu()}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--devices", default="", help="comma separated paths; empty finds PL-2303 adapters")
+    ap.add_argument("--protocol", default="epson", choices=["epson", "cd5220"])
+    ap.add_argument("--encoding", default="auto", choices=["auto", "ascii"])
+    ap.add_argument("--speed", type=int, default=9600, choices=[9600, 19200])
+    args = ap.parse_args()
+    wanted = [p.strip() for p in args.devices.split(",") if p.strip()][:2]
+    protocol = Protocol(args.protocol, args.encoding)
+    stats, displays, errors, frame, pending = Stats(), {}, {}, None, b""
+    spectrum, bars, agents = Spectrum(), ["", ""], Agents()
+    next_scan = next_stats = next_agents = 0.0
+    last_status = last_agents = None
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+
+    def paint():
+        if not frame:
+            return
+        screens, level = frame.get("screens") or [], frame.get("brightness", 3)
+        for index, path in enumerate(order):
+            display = displays.get(path)
+            if display is None:
+                continue
+            try:
+                lines = screens[index] if index < len(screens) else ["", ""]
+                if lines != "spectrum" or not display.busy():
+                    display.show(bars if lines == "spectrum" else lines, level)
+            except (OSError, termios.error) as e:
+                errors[path] = os.strerror(e.errno) if getattr(e, "errno", None) else str(e)
+                display.close()
+                del displays[path]
+
+    order = []
+    try:
+        while True:
+            now = time.monotonic()
+            if now >= next_scan:
+                next_scan = now + 2
+                order = wanted or find()
+                for path in [p for p in displays if p not in order or not os.path.exists(p)]:
+                    displays.pop(path).close()
+                for path in order:
+                    if path in displays:
+                        continue
+                    try:
+                        displays[path] = Display(path, protocol, args.speed)
+                        errors.pop(path, None)
+                    except (OSError, termios.error) as e:
+                        code = e.errno if isinstance(e, OSError) else None
+                        errors[path] = "permission" if code == errno.EACCES else "missing" if code == errno.ENOENT else str(e)
+                paint()
+            if now >= next_stats:
+                next_stats = now + 2
+                say(type="stats", **stats.read())
+            if now >= next_agents:
+                next_agents = now + 1
+                found = agents.read()
+                if found != last_agents:
+                    last_agents = found
+                    say(type="agents", agents=found)
+            status = [{"path": p, "ok": p in displays, "error": errors.get(p, "")} for p in order]
+            if status != last_status:
+                last_status = status
+                say(type="status", displays=status)
+            listening = bool(frame) and "spectrum" in (frame.get("screens") or [])
+            spectrum.run(listening)
+            if listening and now >= spectrum.next:
+                spectrum.next = now + 1 / spectrum.FPS
+                if spectrum.proc:
+                    spectrum.feed()
+                    bars = spectrum.rows()
+                else:
+                    bars = [" " * COLS, "▁" * COLS]
+                say(type="bars", rows=bars)
+                paint()
+            due = [next_scan, next_stats, next_agents] + ([spectrum.next] if listening else [])
+            wait = max(0.0, min(due) - time.monotonic())
+            ready, _, _ = select.select([0], [], [], wait)
+            if ready:
+                chunk = os.read(0, 65536)
+                if not chunk:
+                    break
+                pending += chunk
+                *lines, pending = pending.split(b"\n")
+                for line in lines[-1:]:  # only the newest frame matters
+                    try:
+                        value = json.loads(line)
+                        if isinstance(value, dict):
+                            frame = value
+                    except ValueError:
+                        pass
+                paint()
+    finally:
+        spectrum.stop()
+        for display in displays.values():
+            display.close(clear=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

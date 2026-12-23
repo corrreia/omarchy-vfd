@@ -1,0 +1,8 @@
+partdown 2
+assembly "Ecrã" {
+  use board = part("placa.part")
+  use glass = part("vidro.part")
+  use text = part("caracteres.part")
+  joint glued = fixed(board.base, glass.base, same_way: true)
+  joint lit = fixed(glass.base, text.base, same_way: true)
+}
