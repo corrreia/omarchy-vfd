@@ -1,6 +1,8 @@
 # Case for two 20x2 VFD displays
 
-![Front and back](case.png)
+![In use](../images/case.jpg)
+
+![Front and back](../images/case-drawing.png)
 
 One display above the other, 214 x 98.5 x 37 mm. Printed and in use. Drawn for PLA. Both USB cables leave together through a clamp at the back.
 

@@ -70,9 +70,9 @@ def agent(n, state, cwd, seq=1, **more): return {"terminal_id": "t%d" % n, "agen
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["XDG_CONFIG_HOME"] = tmp; watch = bridge.Agents(); assert watch.read() == []
-        now = [agent(1, "working", "/w/celeiro"), agent(2, "blocked", "/w/site/"), agent(3, "blocked", "/w/api"), agent(4, "blocked", "/w/x", name="revisor"), agent(5, "unknown", "/")]
+        now = [agent(1, "working", "/w/atlas"), agent(2, "blocked", "/w/site/"), agent(3, "blocked", "/w/api"), agent(4, "blocked", "/w/x", name="revisor"), agent(5, "unknown", "/")]
         fake_herdr(tmp, lambda: now); got = watch.read()
-        assert [(a["name"], a["state"], a["asks"]) for a in got] == [("celeiro", "working", ""), ("site", "blocked", "Bash command: npm test"), ("api", "blocked", "Qual queres usar, D1 ou KV?"), ("revisor", "blocked", "")], got
+        assert [(a["name"], a["state"], a["asks"]) for a in got] == [("atlas", "working", ""), ("site", "blocked", "Bash command: npm test"), ("api", "blocked", "Qual queres usar, D1 ou KV?"), ("revisor", "blocked", "")], got
         assert watch.read() == got, "steady while nothing changes"; print("ok agents")
 
 js = open(root + "/Vfd.js").read().replace(".pragma library", "") + r'''
@@ -87,8 +87,8 @@ A.deepEqual(notification(JSON.stringify({type:"method_call",member:"Notify",inte
 A.equal(notification("junk"),null);
 for(let h=0;h<24;h++)ok(bigclock((h<10?"0":"")+h+":"+(10+h*2),h%2));for(const v of [[],[100],[0,30,60,90,100]])ok(graph("CPU",v));for(const t of Object.values(DIGITS))for(const r of t)A.equal(r.length,3);for(let p=-.1;p<=1.1;p+=.03)for(const f of [bar,line,wave])A.equal(f(p,9,"x").length,9);for(const style of ["wave","line","bar","none",undefined])ok(media({title:"a",playing:true,position:50,length:99,style},0));
 A.notEqual(wave(1,10,"a"),wave(1,10,"b"));
-const W={none:"SEM AGENTES",blocked:"PRECISA",done:"pronto",idle:"parado"},L=[{name:"celeiro",state:"working",since:0},{name:"celeiro",state:"idle",since:0},{name:"um-nome-mesmo-muito-comprido",state:"blocked",since:0},{name:"api",state:"done",since:0}];
-for(let t=0;t<40;t++){ok(agents(L,W,t,72e4));ok(agents([],W,t,0));ok(agents(L.slice(0,1),W,t,9e9));ok(needs({name:"celeiro",asks:"Bash command: npm test"},"x",t))}
+const W={none:"SEM AGENTES",blocked:"PRECISA",done:"pronto",idle:"parado"},L=[{name:"atlas",state:"working",since:0},{name:"atlas",state:"idle",since:0},{name:"um-nome-mesmo-muito-comprido",state:"blocked",since:0},{name:"api",state:"done",since:0}];
+for(let t=0;t<40;t++){ok(agents(L,W,t,72e4));ok(agents([],W,t,0));ok(agents(L.slice(0,1),W,t,9e9));ok(needs({name:"atlas",asks:"Bash command: npm test"},"x",t))}
 A.equal(agents(L,W,0,72e4)[0][0],"⚠");A.equal(resolve("auto",{agentsBusy:true}),"agents");A.equal(resolve("auto",{agentsBusy:true,playing:true}),"media");
 const now=1.8e12,N=now/1000,WX={name:"Santa Maria da Feira do Norte",temp:-12,unit:"C",text:"Aguaceiros fracos com trovoada e granizo",code:176,low:-19,high:-12,rain:100};
 const LM=[{name:"Claude",span:"5h",percent:100,resets:N+8000},{name:"OpenCode Go",span:"24h",percent:0,resets:0},{name:"Codex",span:"7d",percent:7,resets:N+5e5}];
@@ -101,6 +101,6 @@ A.equal(K({app:"Mozilla Firefox",url:"https://www.youtube.com/watch?v=1",title:"
 A.equal(K({app:"Brave",title:"How to print",album:""},["How to print - YouTube - Brave"]),"video");A.equal(K({app:"Chromium",title:"Teardrop",album:"Mezzanine"},["GitHub"]),"music");A.equal(K({app:"Chromium",title:"Teardrop"},["Teardrop | YouTube Music"]),"music");A.equal(K({app:"Chromium",title:"Some clip"},[]),"video");
 A.equal(K({app:"mpv",url:"file:///home/a/film.mkv"}),"video");A.equal(K({app:"mpv",url:"file:///home/a/song.flac"}),"music");A.equal(K({app:"cliamp"}),"music");
 ok(media({title:"x",kind:"video",playing:true,position:3,length:9},0));A.equal(media({title:"x",kind:"video",playing:true},0)[0][0],"\ue020");
-console.log("ok Vfd.js"); console.log(clock("16:04:32","quarta-feira",23,"dezembro").concat(bigclock("16:28",true),bigclock("03:47",true),bigclock("19:56",true),graph("CPU",[5,10,30,60,80,100,70,40,20,55]),media({title:"Teardrop",artist:"Massive Attack",playing:true,position:83,length:330},0),system({cpu:12,ram:43,temp:54,gpu:31}),agents(L,W,0,72e4),agents(L,W,16,72e4),needs({name:"celeiro",asks:"Bash command: npm test"},"",0)).map(l=>"|"+l+"|").join("\n"))
+console.log("ok Vfd.js"); console.log(clock("16:04:32","quarta-feira",23,"dezembro").concat(bigclock("16:28",true),bigclock("03:47",true),bigclock("19:56",true),graph("CPU",[5,10,30,60,80,100,70,40,20,55]),media({title:"Teardrop",artist:"Massive Attack",playing:true,position:83,length:330},0),system({cpu:12,ram:43,temp:54,gpu:31}),agents(L,W,0,72e4),agents(L,W,16,72e4),needs({name:"atlas",asks:"Bash command: npm test"},"",0)).map(l=>"|"+l+"|").join("\n"))
 '''
 print(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)

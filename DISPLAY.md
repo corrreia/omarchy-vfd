@@ -2,6 +2,8 @@
 
 Found by trying things on two real ones: 20x2 characters of 5x7 dots, board marked PC22001P, SyncMOS SM5964 controller, PL-2303 USB-serial adapter (`067b`), LD220-family welcome text. 9600 baud, 8N1, no handshake. Yours may differ.
 
+![The board](images/board.jpg)
+
 | Bytes | Effect |
 |---|---|
 | `1B 40` | Reset |

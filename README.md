@@ -1,14 +1,26 @@
 # VFD for Omarchy
 
-![The panel, with a live picture of both displays](preview.png)
+![Two displays in the printed case](images/case.jpg)
 
 Puts USB 20x2 vacuum fluorescent customer displays (LD220 family, PL-2303 adapter) to work: clock, what's playing, weather, system stats, coding agents, and what Omarchy has to say.
 
-Needs Omarchy 4.5 or later. No packages to install: QML plus one Python script that uses only the standard library.
+![The clock, and a song with its wave](images/music.jpg)
 
-    omarchy plugin add https://github.com/corrreia/omarchy-vfd.git --enable
+Made for one desk and shared as it is, in case it helps on yours.
+
+## Install
+
+Needs Omarchy 4.5 or later and at least one display (two at most). No packages to install: QML plus two Python scripts that use only the standard library. It is not in Omarchy's plugin directory, so clone it yourself:
+
+    git clone https://github.com/corrreia/omarchy-vfd ~/.config/omarchy/plugins/corrreia.vfd
+    omarchy plugin validate ~/.config/omarchy/plugins/corrreia.vfd
+    omarchy plugin enable corrreia.vfd
+
+A "V" appears in the bar; click it for the panel. Plugins run with everything your user can reach, so have a look at the code first. To update, `git pull` in that folder.
 
 If the panel says there is no permission: `sudo usermod -aG uucp $USER`, then restart.
+
+<img src="images/panel.png" alt="The panel, with a live picture of both displays" width="420">
 
 ## What the displays can show
 
@@ -45,7 +57,7 @@ The icons and big digits are our own characters, drawn in `Glyphs.js`. Edit a ro
 
 A 3D-printable case for two displays, one above the other, is in [`case/`](case/). How the displays really behave, including what their manuals leave out, is in [`DISPLAY.md`](DISPLAY.md).
 
-![The case, front and back](case/case.png)
+![The case, front and back](images/case-drawing.png)
 
 ## From a terminal
 
