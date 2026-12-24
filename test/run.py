@@ -80,6 +80,7 @@ if __name__ == "__main__":
         fake_herdr(tmp, lambda: now); got = watch.read()
         assert [(a["name"], a["state"], a["asks"]) for a in got] == [("atlas", "working", ""), ("site", "blocked", "Bash command: npm test"), ("api", "blocked", "Qual queres usar, D1 ou KV?"), ("revisor", "blocked", "")], got
         assert watch.read() == got, "steady while nothing changes"; print("ok agents")
+    m, s = json.load(open(root + "/manifest.json"))["version"], open(root + "/Service.qml").read(); assert 'version: "%s"' % m in s, "status tells the version"
 
 js = open(root + "/Vfd.js").read().replace(".pragma library", "") + r'''
 const A=require("assert"); const ok=s=>s.forEach(l=>A.equal(l.length,20,JSON.stringify(l)));

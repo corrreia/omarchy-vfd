@@ -34,6 +34,7 @@ Item {
   property var stats: ({})
   property var history: []       // CPU, newest last
   property string bridgeError: ""
+  property var health: ({})
   property var bridgeLog: []     // its last words, kept over a restart
   readonly property int connected: displays.filter(function(d) { return d.ok }).length
   readonly property bool needsPermission: displays.some(function(d) { return d.error === "permission" })
@@ -322,6 +323,7 @@ Item {
           var message = JSON.parse(line)
           if (message.type === "status") { root.displays = message.displays; root.lastSent = "" }
           else if (message.type === "bars") root.bars = message.rows
+          else if (message.type === "health") root.health = message
           else if (message.type === "agents") root.updateAgents(message.agents)
           else if (message.type === "stats") {
             root.stats = message
@@ -396,6 +398,6 @@ Item {
     function hook(name: string, detail: string): string { root.hook(name, detail); return "ok" }
     function identify(): string { root.identify(); return "ok" }
     function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError,
-                              trouble: root.trouble, log: root.bridgeLog }) }
+                              version: "2.3.5", health: root.health, trouble: root.trouble, log: root.bridgeLog }) }
   }
 }

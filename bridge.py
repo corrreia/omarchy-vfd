@@ -152,12 +152,12 @@ class Protocol:
 class Display:
     # Bytes a second it is trusted with. The line carries 960, but nothing says when the display falls behind (no
     # handshake, and the adapter's own buffer is invisible from here), so there is slack for it to catch up in.
-    PACE = 640
+    PACE = 480
 
     def __init__(self, path, protocol, speed):
         self.path, self.protocol, self.shown, self.level, self.taught = path, protocol, None, None, None
         self.redraw = time.monotonic() + 15
-        self.free, self.waiting = 0.0, False  # when it will have dealt with what was sent
+        self.sent, self.free, self.waiting = 0, 0.0, False  # when it will have dealt with what was sent
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
             fcntl.ioctl(self.fd, termios.TIOCEXCL)  # two of us on one display would undo each other
@@ -174,6 +174,7 @@ class Display:
 
     def write(self, data):
         self.free = max(self.free, time.monotonic()) + len(data) / self.PACE
+        self.sent += len(data)
         deadline = time.monotonic() + 0.2  # at this pace there is always room, unless something is wrong
         while data:
             _, ready, _ = select.select([], [self.fd], [], max(0, deadline - time.monotonic()))
@@ -199,6 +200,13 @@ class Display:
             data, self.taught = self.protocol.draw(self.shown, picture, self.taught)
             self.write(data)
             self.shown = picture
+
+    def queued(self):
+        """Bytes the system still holds for it. More than a few hundred means the adapter is not keeping up."""
+        try:
+            return struct.unpack("i", fcntl.ioctl(self.fd, termios.TIOCOUTQ, b"\0" * 4))[0]
+        except OSError:
+            return -1
 
     def close(self, clear=False):
         try:
@@ -266,7 +274,9 @@ class Spectrum:
             try:
                 self.proc = subprocess.Popen(
                     ["parec", "--device=@DEFAULT_MONITOR@", "--rate=%d" % self.RATE, "--channels=1", "--format=s16le",
-                     "--latency-msec=15"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+                     "--latency-msec=15",
+                     # Outputs only. Without it, a name the sound server cannot place falls back to the microphone.
+                     "--property=stream.capture.sink=true"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
                 os.set_blocking(self.proc.stdout.fileno(), False)
             except OSError:
                 self.retry = time.monotonic() + 30
@@ -511,6 +521,11 @@ def main():
                         code = e.errno if isinstance(e, OSError) else None
                         errors[path] = "permission" if code == errno.EACCES else "missing" if code == errno.ENOENT else str(e)
                 paint()
+                # For `omarchy-shell corrreia.vfd status`: where a delay would be hiding.
+                loud = max(map(abs, struct.unpack("<%dh" % (len(spectrum.data) // 2), spectrum.data[:len(spectrum.data) // 2 * 2])), default=0)
+                say(type="health", sent=[displays[p].sent if p in displays else -1 for p in order],
+                    queued=[displays[p].queued() if p in displays else -1 for p in order],
+                    listening=spectrum.proc is not None, loudness=loud, quiet=round(now - spectrum.heard, 1) if spectrum.proc else None)
             status = [{"path": p, "ok": p in displays, "error": errors.get(p, "")} for p in order]
             if status != last_status:
                 last_status = status
