@@ -116,6 +116,8 @@ function mediaKind(m, windows) {
 function media(m, tick) {
   var name = clean(m.artist) ? clean(m.artist) + " - " + clean(m.title) : clean(m.title)
   var top = (!m.playing ? "⏸ " : m.kind === "video" ? "\ue020 " : m.kind === "podcast" ? "\ue021 " : "♪ ") + marquee(name, tick, COLS - 2)
+  // A live stream has no end, which players report as the largest number they know: millions of hours.
+  if (m.length > 360000) return [top, split((tick % 8 < 4 || !m.playing ? "◉ " : "  ") + (m.live || "LIVE"), m.position > 0 && m.position < 360000 ? time(m.position) : "")]
   if (!(m.length > 0)) return [top, center(time(m.position))]
   var left = time(m.position), right = time(m.length)
   var width = COLS - left.length - right.length - 2, part = m.position / m.length

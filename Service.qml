@@ -185,7 +185,7 @@ Item {
     case "off": return Vfd.blank()
     case "media": return Vfd.media({
         kind: mediaKind,
-        title: player.trackTitle, artist: player.trackArtist, playing: player.isPlaying, style: setting("musicBar"),
+        title: player.trackTitle, artist: player.trackArtist, playing: player.isPlaying, style: setting("musicBar"), live: strings.t("media.live"),
         position: player.positionSupported ? player.position : 0,
         length: player.lengthSupported ? player.length : 0
       }, lap("media", player.trackArtist + player.trackTitle))

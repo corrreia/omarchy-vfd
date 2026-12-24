@@ -117,7 +117,9 @@ A.equal(K({app:"Spotify spotify",id:"/com/spotify/track/4uLU6hMCjMI75M1A2tKUQC",
 A.equal(K({app:"Mozilla Firefox",url:"https://www.youtube.com/watch?v=1",title:"x"}),"video");A.equal(K({app:"Mozilla Firefox",url:"https://music.youtube.com/watch?v=1"}),"music");
 A.equal(K({app:"Brave",title:"How to print",album:""},["How to print - YouTube - Brave"]),"video");A.equal(K({app:"Chromium",title:"Teardrop",album:"Mezzanine"},["GitHub"]),"music");A.equal(K({app:"Chromium",title:"Teardrop"},["Teardrop | YouTube Music"]),"music");A.equal(K({app:"Chromium",title:"Some clip"},[]),"video");
 A.equal(K({app:"mpv",url:"file:///home/a/film.mkv"}),"video");A.equal(K({app:"mpv",url:"file:///home/a/song.flac"}),"music");A.equal(K({app:"cliamp"}),"music");
-ok(media({title:"x",kind:"video",playing:true,position:3,length:9},0));A.equal(media({title:"x",kind:"video",playing:true},0)[0][0],"\ue020");
+ok(media({title:"x",kind:"video",playing:true,position:3,length:9},0));
+for(const length of [9223372036854.775807,Infinity,360001])for(const position of [0,11,359999,9e12,Infinity])for(let t=0;t<9;t++){const m=media({title:"x",kind:"video",playing:true,position,length,live:"EM DIRETO"},t);ok(m);A(/DIRETO/.test(m[1])&&!/\\d{5}/.test(m[1]),m[1])}
+A.equal(media({title:"x",playing:true,position:11,length:9223372036854.78},0)[1],"◉ LIVE          0:11");A(/10:00:00$/.test(media({title:"x",playing:true,position:5,length:36000},0)[1]));A.equal(media({title:"x",kind:"video",playing:true},0)[0][0],"\ue020");
 console.log("ok Vfd.js"); console.log(clock("16:04:32","quarta-feira",23,"dezembro").concat(bigclock("16:28",true),bigclock("03:47",true),bigclock("19:56",true),graph("CPU",[5,10,30,60,80,100,70,40,20,55]),media({title:"Teardrop",artist:"Massive Attack",playing:true,position:83,length:330},0),system({cpu:12,ram:43,temp:54,gpu:31}),agents(L,W,0,72e4),agents(L,W,16,72e4),needs({name:"atlas",asks:"Bash command: npm test"},"",0)).map(l=>"|"+l+"|").join("\n"))
 '''
 print(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)
