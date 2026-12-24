@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "corrreia.vfd",
   "name": "VFD",
-  "version": "2.3.3",
+  "version": "2.3.4",
   "author": "corrreia",
   "license": "MIT",
   "description": "Clock, music, weather, system stats, coding agents and Omarchy events on USB 20x2 vacuum fluorescent displays.",

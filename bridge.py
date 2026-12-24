@@ -8,7 +8,7 @@ stdout  one JSON object a line: {"type": "status", ...} {"type": "stats", ...} a
 Only PL-2303 adapters (USB vendor 067b) are opened unless --devices names paths, so it
 never writes to a Zigbee stick or a dev board that happens to be plugged in.
 """
-import argparse, cmath, errno, glob, json, math, operator, os, re, select, signal, socket, struct, subprocess, sys, termios, threading, time, unicodedata
+import argparse, cmath, errno, faulthandler, fcntl, glob, json, math, operator, os, re, select, signal, socket, struct, subprocess, sys, termios, threading, time, unicodedata
 
 COLS, VENDOR = 20, "067b"
 SWAPS = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
@@ -160,6 +160,7 @@ class Display:
         self.free, self.waiting = 0.0, False  # when it will have dealt with what was sent
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
+            fcntl.ioctl(self.fd, termios.TIOCEXCL)  # two of us on one display would undo each other
             attrs = termios.tcgetattr(self.fd)
             attrs[0] = attrs[1] = attrs[3] = 0
             attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
@@ -173,7 +174,7 @@ class Display:
 
     def write(self, data):
         self.free = max(self.free, time.monotonic()) + len(data) / self.PACE
-        deadline = time.monotonic() + 1
+        deadline = time.monotonic() + 0.2  # at this pace there is always room, unless something is wrong
         while data:
             _, ready, _ = select.select([], [self.fd], [], max(0, deadline - time.monotonic()))
             if not ready:
@@ -203,7 +204,9 @@ class Display:
         try:
             if clear:
                 self.write(b"\x0c")
-                termios.tcdrain(self.fd)
+                time.sleep(0.05)
+            else:
+                termios.tcflush(self.fd, termios.TCOFLUSH)  # or closing waits half a minute for a stuck adapter
         except (OSError, termios.error):
             pass
         try:
@@ -241,7 +244,7 @@ class Spectrum:
 
     def __init__(self):
         self.proc, self.data, self.retry, self.peak, self.levels = None, b"", 0.0, 1.0, [0.0] * COLS
-        self.next = self.drawn = 0.0
+        self.next = self.drawn = self.heard = 0.0
         self.window = [0.5 - 0.5 * math.cos(2 * math.pi * i / (self.SIZE - 1)) for i in range(self.SIZE)]
         edges = [50 * 100 ** (i / COLS) * self.SIZE / self.RATE for i in range(COLS + 1)]
         # Treble carries less energy, so it gets a lift.
@@ -272,14 +275,20 @@ class Spectrum:
 
     def stop(self):
         if self.proc:
-            self.proc.terminate()
-            self.proc.wait()
+            # It has nothing to save, and waiting for it to leave by itself once froze both displays for good.
+            self.proc.kill()
             self.proc.stdout.close()
+            threading.Thread(target=self.proc.wait, daemon=True).start()
         self.proc, self.data, self.levels = None, b"", [0.0] * COLS
 
     def feed(self):
         try:
-            self.data = (self.data + (self.proc.stdout.read() or b""))[-2 * self.SIZE:]
+            new, now = self.proc.stdout.read() or b"", time.monotonic()
+            if new:
+                self.heard = now
+            elif now - self.heard > 0.3:
+                self.data = b""  # it went quiet without saying so; do not leave the last bars standing
+            self.data = (self.data + new)[-2 * self.SIZE:]
         except OSError:
             pass
 
@@ -451,7 +460,7 @@ def main():
     protocol = Protocol(args.protocol, args.encoding)
     displays, errors, frame, pending = {}, {}, None, b""
     spectrum, bars, stats, agents, last_agents = Spectrum(), ["", ""], Stats(), Agents(), None
-    next_scan = 0.0
+    next_scan, retry = 0.0, {}
     last_status = None
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
@@ -470,6 +479,7 @@ def main():
                 errors[path] = os.strerror(e.errno) if getattr(e, "errno", None) else str(e)
                 display.close()
                 del displays[path]
+                retry[path] = time.monotonic() + 5
 
     def look():
         nonlocal last_agents
@@ -486,11 +496,13 @@ def main():
             now = time.monotonic()
             if now >= next_scan:
                 next_scan = now + 2
+                # Should this loop ever stop coming round, say where, and leave: the plugin starts a new one.
+                faulthandler.dump_traceback_later(10, exit=True)
                 order = wanted or find()
                 for path in [p for p in displays if p not in order or not os.path.exists(p)]:
                     displays.pop(path).close()
                 for path in order:
-                    if path in displays:
+                    if path in displays or now < retry.get(path, 0):
                         continue
                     try:
                         displays[path] = Display(path, protocol, args.speed)
@@ -538,6 +550,7 @@ def main():
                         pass
                 paint()
     finally:
+        faulthandler.dump_traceback_later(3, exit=True)
         spectrum.stop()
         for display in displays.values():
             display.close(clear=True)

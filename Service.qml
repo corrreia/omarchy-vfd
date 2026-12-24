@@ -34,6 +34,7 @@ Item {
   property var stats: ({})
   property var history: []       // CPU, newest last
   property string bridgeError: ""
+  property var bridgeLog: []     // its last words, kept over a restart
   readonly property int connected: displays.filter(function(d) { return d.ok }).length
   readonly property bool needsPermission: displays.some(function(d) { return d.error === "permission" })
 
@@ -227,8 +228,20 @@ Item {
     return began
   }
 
+  // Whatever goes wrong while working out a picture, the displays keep moving and "off" stays off.
+  property string trouble: ""
   function render() {
     tick++
+    try { compose() } catch (e) {
+      if (trouble !== String(e)) console.warn("vfd:", e, e.stack)
+      trouble = String(e) + " " + String(e.stack || "").split("\n")[0]
+      banner = null
+      var clock = [Vfd.center(Qt.formatTime(new Date(), "HH:mm:ss")), ""]
+      screens = [setting("enabled") && !idle ? clock : Vfd.blank(), Vfd.blank()]
+      send([false, false])
+    }
+  }
+  function compose() {
     var now = new Date(), next, live = [false, false]
     // Nobody at the desk: an agent that has waited ten minutes stops lighting the display.
     var asking = idle ? waiting.filter(function(a) { return now.getTime() / 1000 - a.since < 600 }) : waiting
@@ -317,7 +330,7 @@ Item {
         } catch (e) {}
       }
     }
-    stderr: SplitParser { onRead: function(line) { root.bridgeError = line } }
+    stderr: SplitParser { onRead: function(line) { root.bridgeError = line; root.bridgeLog = root.bridgeLog.concat([line]).slice(-40) } }
     onStarted: { root.bridgeError = ""; root.lastSent = "" }
     onExited: { root.displays = []; root.agents = []; restart.start() }
   }
@@ -382,6 +395,7 @@ Item {
     }
     function hook(name: string, detail: string): string { root.hook(name, detail); return "ok" }
     function identify(): string { root.identify(); return "ok" }
-    function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError }) }
+    function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError,
+                              trouble: root.trouble, log: root.bridgeLog }) }
   }
 }
