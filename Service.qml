@@ -18,7 +18,7 @@ Item {
   property bool sessionLocked: false
 
   readonly property var defaults: ({
-    enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "clock,bigclock,media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,song,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true,
+    enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "clock,bigclock,media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,song,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true, gameAuto: true, gameEvents: true,
     musicBar: "wave", idleMinutes: 10,
     command: "", commandSeconds: 30, protocol: "epson", encoding: "auto", devices: ""
   })
@@ -86,7 +86,7 @@ Item {
   // ---------------------------------------------------------------- what Omarchy reports, from watch.py
   property var omarchy: ({ limits: [], reminders: [], theme: "", recording: 0, awake: false, hooks: false })
   property var traffic: []       // { down, up }, newest last
-  readonly property var smart: String(setting("smart")).split(",")
+  readonly property var smart: String(setting("smart")).split(",").concat(setting("gameAuto") ? ["game"] : [])
   readonly property var pages: {
     var list = [String(setting("top")), String(setting("bottom"))]
     return list.indexOf("auto") >= 0 ? list.concat(smart) : list
@@ -162,6 +162,32 @@ Item {
       flash("volume", Vfd.volume(volume, muted, words({ volume: "event.volume", muted: "event.muted" })), 2)
   }
 
+  // ---------------------------------------------------------------- the game, from games.py
+  property var games: ({ game: null, links: {} })
+  readonly property var gameWords: words({ dead: "game.dead", bomb: "game.bomb", blue: "game.blue", orange: "game.orange", over: "game.over", overtime: "game.overtime",
+      victory: "game.victory", defeat: "game.defeat", draw: "game.draw", roundWon: "game.roundWon", roundLost: "game.roundLost", kill: "game.kill", goal: "game.goal" })
+  // Playing right now, not just left open behind something else.
+  readonly property bool gaming: !!games.game && (!!games.game.match || !!(ToplevelManager.activeToplevel && ToplevelManager.activeToplevel.fullscreen))
+  function updateGames(next) {
+    var was = games.game ? games.game.match : null, news = Vfd.gameNews(was, next.game ? next.game.match : null, gameWords)
+    games = next
+    if (news && setting("gameEvents")) flash("game", news.lines, news.seconds)
+  }
+  function connectGames(on) {
+    linkProc.command = ["python3", here("games.py"), on ? "--connect" : "--disconnect"]
+    linkProc.running = true
+  }
+  Process { id: linkProc; onExited: gamesProc.running = false }   // comes back and looks again
+  Process {
+    id: gamesProc
+    command: ["python3", root.here("games.py")]
+    running: !gamesRetry.running
+    stdinEnabled: true
+    stdout: SplitParser { onRead: function(line) { try { root.updateGames(JSON.parse(line)) } catch (e) { console.warn("vfd:", e) } } }
+    onExited: { root.games = { game: null, links: root.games.links }; gamesRetry.start() }
+  }
+  Timer { id: gamesRetry; interval: 2000 }
+
   readonly property string workspace: Hyprland.focusedWorkspace ? String(Hyprland.focusedWorkspace.name) : ""
   property string wasWorkspace: ""
   onWorkspaceChanged: {
@@ -200,6 +226,7 @@ Item {
     case "window":
       var top = ToplevelManager.activeToplevel, title = top ? String(top.title || "") : ""
       return Vfd.windowed(workspace, top ? top.appId : "", title, lap("window", title))
+    case "game": return Vfd.game(games.game, stats, gameWords, tick, now.getTime())
     case "weather": return Vfd.weather(omarchy.weather, now.getHours() < 7 || now.getHours() >= 20, tick)
     case "reminder":
       var r = omarchy.reminders[0]
@@ -221,11 +248,11 @@ Item {
   // What each display showing "auto" is at, and what began since last time.
   property var slots: [{ mode: "", until: 0 }, { mode: "", until: 0 }]
   property var seen: ({})
-  property var before: ({ song: "", agents: false })
+  property var before: ({ song: "", agents: false, game: false })
   function whatBegan(state) {
     var song = state.playing ? player.trackArtist + player.trackTitle : ""
-    var began = song && song !== before.song ? "media" : state.agentsBusy && !before.agents ? "agents" : ""
-    before = { song: song, agents: state.agentsBusy }
+    var began = state.game && !before.game ? "game" : song && song !== before.song ? "media" : state.agentsBusy && !before.agents ? "agents" : ""
+    before = { song: song, agents: state.agentsBusy, game: state.game }
     return began
   }
 
@@ -260,7 +287,9 @@ Item {
                     video: mediaKind !== "music", cpu: stats.cpu || 0, gpu: stats.gpu || 0, temp: stats.temp || 0,
                     down: flow("down"), up: flow("up"), rain: omarchy.weather ? omarchy.weather.rain : 0, updates: omarchy.updates === true,
                     limit: omarchy.limits.reduce(function(most, l) { return Math.max(most, l.percent) }, 0),
+                    game: !!games.game, gaming: gaming,
                     agentsBusy: agents.some(function(a) { return a.state === "working" || a.state === "blocked" }) }
+      if (gaming && state.reminderIn > 60 && state.reminderIn <= 300) state.reminderIn = 301   // not over the game until the last minute
       var every = Math.max(3, Number(setting("rotateSeconds")) || 10), seconds = now.getTime() / 1000
       var modes = Vfd.pair(String(setting("top")), String(setting("bottom")), state)
       var began = whatBegan(state)
@@ -272,9 +301,12 @@ Item {
       if (began === "media" && says("song") && !banner && modes.indexOf("media") < 0)
         banner = { kind: "song", lines: [player.trackTitle, player.trackArtist || ""], until: now.getTime() + 5000, started: tick }
       // An agent's question keeps its place, so anything else goes above it.
-      if (alarm) next[1] = alarm
-      if (banner) next[alarm ? 0 : 1] = Vfd.text(banner.lines, tick - banner.started)
-      live = [modes[0] === "spectrum" && !(banner && alarm), modes[1] === "spectrum" && !banner && !alarm]
+      // So does a game in play, and everything goes above that, but for its own news.
+      var playing = gaming && modes[1] === "game", alarmAt = playing ? 0 : 1
+      var bannerAt = !banner ? -1 : playing ? (banner.kind === "game" ? 1 : 0) : alarm ? 0 : 1
+      if (alarm) next[alarmAt] = alarm
+      if (banner) next[bannerAt] = Vfd.text(banner.lines, tick - banner.started)
+      live = [0, 1].map(function(n) { return modes[n] === "spectrum" && n !== bannerAt && !(alarm && n === alarmAt) })
     }
     if (JSON.stringify(next) !== JSON.stringify(screens)) screens = next
     send(live)
@@ -398,6 +430,6 @@ Item {
     function hook(name: string, detail: string): string { root.hook(name, detail); return "ok" }
     function identify(): string { root.identify(); return "ok" }
     function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError,
-                              version: "2.3.5", health: root.health, trouble: root.trouble, log: root.bridgeLog }) }
+                              games: root.games, version: "2.4.0", health: root.health, trouble: root.trouble, log: root.bridgeLog }) }
   }
 }

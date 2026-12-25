@@ -90,5 +90,22 @@
   "pace.10": "Normal",
   "pace.5": "Quick",
   "alert.song": "New song",
-  "media.live": "LIVE"
+  "media.live": "LIVE",
+  "mode.game": "Game",
+  "alert.game": "Moments in a game",
+  "games": "Connect to CS2 and Rocket League",
+  "games.hint": "Uses what the games themselves offer. Restart the game after switching this on.",
+  "game.dead": "DEAD",
+  "game.bomb": "BOMB PLANTED",
+  "game.blue": "BLU",
+  "game.orange": "ORA",
+  "game.over": "GAME OVER",
+  "game.overtime": "OVERTIME",
+  "game.victory": "VICTORY!",
+  "game.defeat": "DEFEAT",
+  "game.draw": "DRAW",
+  "game.roundWon": "ROUND WON",
+  "game.roundLost": "ROUND LOST",
+  "game.kill": "KILL",
+  "game.goal": "GOAL"
 }

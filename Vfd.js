@@ -3,7 +3,7 @@
 
 var COLS = 20
 var MODES = ["auto", "clock", "bigclock", "media", "spectrum", "system", "graph", "network", "omarchy",
-             "window", "weather", "reminder", "agents", "limits", "command", "off"]
+             "window", "weather", "reminder", "game", "agents", "limits", "command", "off"]
 
 function clean(text) {
   return String(text === undefined || text === null ? "" : text).replace(/[\x00-\x1f\x7f]+/g, " ").replace(/ +/g, " ").trim()
@@ -208,6 +208,43 @@ function windowed(workspace, app, title, tick) {
 function reminder(r, fallback, at, tick, now) {
   return ["◔ " + marquee(r.text || fallback, tick, COLS - 2), center(time(r.at - now / 1000) + "  (" + at + ")")]
 }
+// The game: its own numbers where it gives any, else its name, how long it has been on, and how hard the computer works.
+function game(g, stats, words, tick, now) {
+  var m = g.match
+  if (m && m.game === "cs2" && m.kills !== undefined) {
+    var own = m.team === "CT" ? m.ct : m.t, other = m.team === "CT" ? m.t : m.ct
+    var left = m.health > 0 ? "♥" + m.health + " \ue022" + m.armor : "\ue023 " + words.dead
+    // Money while there is something to buy, bullets once it is under way.
+    var right = m.turn === "live" && m.clip >= 0 && m.health > 0 ? m.clip + "/" + Math.max(0, m.reserve) : "$" + m.money
+    return [m.bomb && tick % 8 < 4 ? center("⚠ " + words.bomb + " ⚠") : split(left, right),
+            split("K" + m.kills + " D" + m.deaths + " A" + m.assists, m.team + " " + own + ":" + other)]
+  }
+  if (m && m.game === "rocket") {
+    var top = split(words.blue + " " + m.blue + "-" + m.orange + " " + words.orange, (m.overtime ? "+" : "") + time(m.clock))
+    if (m.goals === undefined) return [top, center(m.over ? words.over : m.overtime ? words.overtime : g.name)]
+    return [top, split("\ue024" + m.goals + " A" + m.assists + " S" + m.saves, m.score + "P")]
+  }
+  var last = [stats.gpu !== null && stats.gpu >= 0 ? "GPU " + Math.round(stats.gpu) + "%" : "", stats.cpu !== null && stats.cpu >= 0 ? "CPU " + Math.round(stats.cpu) + "%" : "", stats.temp > 0 ? Math.round(stats.temp) + "°" : ""].filter(Boolean)
+  var on = span(now / 1000 - g.since)
+  return [marquee(g.name, tick, COLS - on.length - 1) + " " + on, center(last.join(" "))]
+}
+// What just happened in it that deserves a shout: { lines, seconds } or null.
+function gameNews(was, m, words) {
+  if (!was || !m || was.game !== m.game) return null
+  if (m.game === "cs2") {
+    if (m.kills === undefined || m.phase === "warmup") return null
+    var own = m.team === "CT" ? m.ct : m.t, other = m.team === "CT" ? m.t : m.ct, score = own + " : " + other
+    if (m.phase === "gameover" && was.phase !== "gameover") return { lines: [own > other ? words.victory : own < other ? words.defeat : words.draw, score], seconds: 10 }
+    if (m.turn === "over" && was.turn !== "over" && m.winner) return { lines: [m.winner === m.team ? words.roundWon : words.roundLost, score], seconds: 4 }
+    if (m.roundKills > was.roundKills && m.health > 0)
+      return { lines: [["", words.kill, words.kill + " x2", words.kill + " x3", words.kill + " x4", "ACE!"][Math.min(5, m.roundKills)], m.headshots > was.headshots ? "HEADSHOT" : "♥" + m.health], seconds: m.roundKills >= 5 ? 5 : 2 }
+  }
+  if (m.game === "rocket") {
+    if ((m.goal || 0) > (was.goal || 0)) return { lines: ["\ue024 " + words.goal + " \ue024", m.scorer + (m.speed > 0 ? "  " + Math.round(m.speed) + " km/h" : "")], seconds: 4 }
+    if (m.over && !was.over && m.team >= 0) return { lines: [(m.team === 0) === (m.blue > m.orange) ? words.victory : words.defeat, m.blue + " - " + m.orange], seconds: 10 }
+  }
+  return null
+}
 function volume(part, muted, words) {
   return [split(muted ? words.muted : words.volume, Math.round(part * 100) + "%"), bar(muted ? 0 : Math.min(1, part), COLS)]
 }
@@ -218,6 +255,7 @@ function resolve(mode, state) {
   if (MODES.indexOf(mode) < 0) mode = "auto"
   if (mode === "media" && !state.hasMedia) return "clock"
   if (mode === "command" && !state.hasCommand) return "system"
+  if (mode === "game" && !state.game) return "auto"
   if (mode === "weather" && !state.hasWeather || mode === "reminder" && !state.hasReminder || mode === "limits" && !state.hasLimits) return "clock"
   return mode
 }
@@ -232,6 +270,7 @@ function interest(s) {
   var list = []
   function add(mode, share, gap) { list.push({ mode: mode, share: share, gap: gap }) }
   if (s.playing) { add("media", 2.5, 0); if (!s.video) add("spectrum", 1.5, 0) }
+  if (s.game) add("game", 2.5, 0)
   if (s.agentsBusy) add("agents", 2, 0)
   if (s.cpu > 70 || s.gpu > 70 || s.temp > 80) add("system", 1.5, 30)
   if (s.down > 2000000 || s.up > 2000000) add("network", 1, 30)
@@ -254,9 +293,12 @@ function pick(slot, seen, state, allowed, taken, jump, now, base) {
   var face = may("bigclock") && (!may("clock") || (seen.bigclock || 0) < (seen.clock || 0)) ? "bigclock" : "clock"
   function when(mode) { return topic(mode) !== "clock" || seen.clock === undefined && seen.bigclock === undefined ? seen[mode] : Math.max(seen.clock || 0, seen.bigclock || 0) }
   var pool = interest(state).filter(function(p) { return may(p.mode) && (topic(p.mode) !== "clock" || p.mode === face) })
+  // In the middle of a game that is the one thing to show; whatever else there is goes to the other display.
+  if (state.gaming && !urgent && may("game")) pool = [{ mode: "game", share: 1, gap: 0 }]
   function find(mode) { return pool.filter(function(p) { return p.mode === mode })[0] }
   var next = jump && slot.mode !== jump ? find(jump) : null
   if (urgent && slot.mode !== "reminder") next = find("reminder") || next
+  if (state.gaming && !urgent && slot.mode !== "game") next = find("game") || next
   var over = !slot.mode || topic(slot.mode) === topic(taken) || resolve(slot.mode, state) !== slot.mode
     || slot.mode !== "clock" && slot.mode !== "off" && !may(slot.mode) || !state.playing && (slot.mode === "media" || slot.mode === "spectrum")
   if (!next && !over && now < slot.until) { seen[slot.mode] = now; return slot.mode }

@@ -41,13 +41,13 @@ BarWidget {
   readonly property var groups: [
     { name: "basic", modes: ["auto", "clock", "bigclock", "weather", "reminder", "off"] },
     { name: "media", modes: ["media", "spectrum"] },
-    { name: "pc", modes: ["system", "graph", "network", "window", "omarchy", "command"] },
+    { name: "pc", modes: ["system", "graph", "network", "window", "omarchy", "game", "command"] },
     { name: "agents", modes: ["agents", "limits"] }
   ]
   readonly property var icons: ({
     auto: 0xF0068, clock: 0xF0150, bigclock: 0xF0E97, weather: 0xF0595, reminder: 0xF0020, off: 0xF0906, media: 0xF0387, spectrum: 0xF0EA2,
     system: 0xF061A, graph: 0xF012A, network: 0xF04E2, window: 0xF0614, omarchy: 0xF033D, command: 0xF018D, agents: 0xF06A9, limits: 0xF029A,
-    volume: 0xF057E, song: 0xF0387, theme: 0xF03D8, recording: 0xF0EC3, workspace: 0xF056E, updates: 0xF06B0, notifications: 0xF009F,
+    game: 0xF0297, volume: 0xF057E, song: 0xF0387, theme: 0xF03D8, recording: 0xF0EC3, workspace: 0xF056E, updates: 0xF06B0, notifications: 0xF009F,
     agentAlerts: 0xF009F, agentQuestion: 0xF0625, agentFinished: 0xF05E1
   })
   function icon(name) { return icons[name] ? String.fromCodePoint(icons[name]) : "" }
@@ -317,6 +317,12 @@ BarWidget {
               onClicked: root.flipIn("smart", modelData)
             }
           }
+          Tile {
+            glyph: "game"
+            text: strings.t("mode.game")
+            selected: root.value("gameAuto") === true
+            onClicked: root.save("gameAuto", !selected)
+          }
         }
         PanelSeparator { width: parent.width; foreground: Commons.Color.popups.text }
         Setting {
@@ -391,6 +397,27 @@ BarWidget {
             onClicked: root.flip("limits")
           }
         }
+        Header { text: strings.t("mode.game") }
+        Tile {
+          width: Math.floor((column.width - Style.space(6)) / 2)
+          glyph: "game"
+          text: strings.t("alert.game")
+          selected: root.value("gameEvents") === true
+          onClicked: root.save("gameEvents", !selected)
+        }
+        Setting {
+          id: links
+          readonly property var state: root.service ? root.service.games.links : ({})
+          readonly property var here: [state.cs2, state.rocket].filter(function(l) { return l === true || l === false })
+          visible: here.length > 0
+          label: strings.t("games")
+          ToggleSwitch {
+            checked: links.here.length > 0 && links.here.indexOf(false) < 0
+            foreground: Commons.Color.popups.text
+            onToggled: if (root.service) root.service.connectGames(!checked)
+          }
+        }
+        Hint { width: parent.width; visible: links.visible; text: strings.t("games.hint") }
         PanelSeparator { width: parent.width; foreground: Commons.Color.popups.text }
         Setting {
           label: strings.t("hooks")

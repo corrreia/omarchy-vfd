@@ -1,7 +1,7 @@
 .pragma library
 // Our own 5x7 characters, one string per row of dots. bridge.py reads this same table and teaches it to the
 // displays; the panel draws from it. Plain JSON after the equals sign.
-// \ue000 on is the music wave: dots still to play, then eight shapes with one, two or three bars played. \ue020 is a video, \ue021 a podcast.
+// \ue000 on is the music wave: dots still to play, then eight shapes with one, two or three bars played. \ue020 is a video, \ue021 a podcast, \ue022 armour, \ue023 dead, \ue024 a ball.
 var GLYPHS = {
   "▁": [".....", ".....", ".....", ".....", ".....", ".....", "#####"],
   "▂": [".....", ".....", ".....", ".....", ".....", "#####", "#####"],
@@ -65,6 +65,9 @@ var GLYPHS = {
   "◖": ["...#.", ".#.##", "##.##", "##.##", "##.##", ".#.##", "...#."],
   "\ue020": ["#...#", ".#.#.", "#####", "#...#", "#...#", "#####", "....."],
   "\ue021": [".###.", ".###.", ".###.", "#.#.#", ".###.", "..#..", ".###."],
+  "\ue022": ["#####", "#...#", "#...#", "#...#", ".#.#.", "..#..", "....."],
+  "\ue023": [".###.", "#####", "#.#.#", "#####", ".###.", ".#.#.", "....."],
+  "\ue024": [".....", ".###.", "#.#.#", "##.##", "#.#.#", ".###.", "....."],
   "☀": ["#.#.#", ".###.", "##.##", "#...#", "##.##", ".###.", "#.#.#"],
   "⌂": ["..#..", ".###.", "#####", ".###.", ".#.#.", ".#.#.", "....."]
 }
