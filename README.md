@@ -69,8 +69,6 @@ After two minutes without a key or the mouse, and with no music, game, busy agen
 
     omarchy bar set corrreia.vfd picture ~/Pictures/mine.png
 
-**Speed**, in the panel, is the most a display is ever sent, in bytes a second (the line itself carries 960). More makes the busy films smoother. Its test loads the top display and leaves the bottom one alone while both count seconds: raise it until they stop counting together, then go one back.
-
 They are worked out dot by dot in `Scenes.js`, about eight pictures a second. A display remembers one character of ours at a time, but what is on the glass stays, so each changed character is taught, drawn and forgotten.
 
 Locked session: only a dim clock. Idle for 10 minutes: blank, which also spares the phosphor.
@@ -100,6 +98,7 @@ A 3D-printable case for two displays, one above the other, is in [`case/`](case/
 
     omarchy bar set corrreia.vfd command my-script      # first two lines are shown
     omarchy bar set corrreia.vfd commandSeconds 15
+    omarchy bar set corrreia.vfd pace 800               # the most a display is sent, in bytes a second: 240-900
     omarchy bar set corrreia.vfd protocol cd5220        # if the text comes out wrong
     omarchy bar set corrreia.vfd encoding ascii         # if accents come out wrong
 

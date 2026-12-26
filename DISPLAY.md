@@ -18,7 +18,7 @@ Found by trying things on two real ones: 20x2 characters of 5x7 dots, board mark
 
 ## Speed
 
-The line carries 960 bytes a second, and nothing tells you when the display falls behind: there is no handshake, and the USB adapter keeps a buffer of its own. Keep it busy and it answers late. `bridge.py` sends at most what **Speed** in the panel says (640 bytes a second to begin with, never over 900), only the characters that changed, and always the newest picture instead of a queue of old ones.
+The line carries 960 bytes a second, and nothing tells you when the display falls behind: there is no handshake, and the USB adapter keeps a buffer of its own. Keep it busy and it answers late. `bridge.py` sends at most what `pace` says (640 bytes a second to begin with, never over 900), only the characters that changed, and always the newest picture instead of a queue of old ones.
 
 Manuals of its relatives say more is possible, none of it tried on these yet:
 

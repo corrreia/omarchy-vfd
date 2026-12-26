@@ -314,6 +314,12 @@ Item {
   // Stopped by hand: none starts by itself for a while either.
   property double heldUntil: 0
   function halt() { stopFilm(); heldUntil = Date.now() + 600000; render() }
+  property int labPace: 0
+  function lab(order) {
+    stopFilm()
+    labPace = Number(order.pace) || 0
+    if (order.film) animate(String(order.film)); else render()
+  }
   function stopFilm() { filming = false; filmUntil = 0; filmName = "" }
   // Nobody has touched anything for a while and there is nothing worth telling.
   function quiet(now) {
@@ -385,7 +391,7 @@ Item {
     var out = [live[0] ? "spectrum" : screens[0], live[1] ? "spectrum" : screens[1]]
     var order = setting("swap") && displays.length > 1 ? [out[1], out[0]] : out
     var level = sessionLocked ? 1 : Math.max(1, Math.min(4, Number(setting("brightness")) || 3))
-    var frame = JSON.stringify({ screens: order, art: filming ? art : undefined, brightness: level, pace: Number(setting("pace")) || defaults.pace })
+    var frame = JSON.stringify({ screens: order, art: filming ? art : undefined, brightness: level, pace: (filming && labPace) || Number(setting("pace")) || defaults.pace })
     if (frame === lastSent) return
     lastSent = frame
     bridge.write(frame + "\n")
@@ -421,6 +427,7 @@ Item {
           var message = JSON.parse(line)
           if (message.type === "status") { root.displays = message.displays; root.lastSent = "" }
           else if (message.type === "bars") root.bars = message.rows
+          else if (message.type === "lab") root.lab(message.order)
           else if (message.type === "health") root.health = message
           else if (message.type === "agents") root.updateAgents(message.agents)
           else if (message.type === "stats") {
@@ -509,6 +516,6 @@ Item {
     }
     function identify(): string { root.identify(); return "ok" }
     function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError,
-                              games: root.games, version: "2.7.0", health: root.health, trouble: root.trouble, picture: root.pictureError || (root.dots ? "ok" : ""), log: root.bridgeLog }) }
+                              games: root.games, version: "2.7.1", health: root.health, trouble: root.trouble, picture: root.pictureError || (root.dots ? "ok" : ""), log: root.bridgeLog }) }
   }
 }
