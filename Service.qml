@@ -302,10 +302,10 @@ Item {
   // One minute of the film with this name, or of the next one. Again while it runs stops it.
   function animate(name) {
     if (filming && (!name || name === filmName)) { halt(); return }
-    var next = name === "test" || films.indexOf(name) >= 0 ? name : films[(films.indexOf(lastFilm) + 1) % films.length]
+    var next = films.indexOf(name) >= 0 ? name : films[(films.indexOf(lastFilm) + 1) % films.length]
     filmName = lastFilm = next
     filmFrom = Date.now()
-    filmSeed = name === "test" ? 8 : Math.floor(Math.random() * 100000)
+    filmSeed = Math.floor(Math.random() * 100000)
     filmUntil = filmFrom + Scenes.LENGTH * 250
     render()
   }
@@ -314,15 +314,6 @@ Item {
   // Stopped by hand: none starts by itself for a while either.
   property double heldUntil: 0
   function halt() { stopFilm(); heldUntil = Date.now() + 600000; render() }
-  property int labPace: 0
-  function lab(order) {
-    stopFilm()
-    labPace = Number(order.pace) || 0
-    if (!order.film) { render(); return }
-    animate(String(order.film))
-    if (order.film === "test") filmSeed = Math.max(1, Math.min(8, Number(order.shapes) || 8))
-    filmUntil = Date.now() + Math.min(60, Number(order.seconds) || 15) * 1000
-  }
   function stopFilm() { filming = false; filmUntil = 0; filmName = "" }
   // Nobody has touched anything for a while and there is nothing worth telling.
   function quiet(now) {
@@ -394,7 +385,7 @@ Item {
     var out = [live[0] ? "spectrum" : screens[0], live[1] ? "spectrum" : screens[1]]
     var order = setting("swap") && displays.length > 1 ? [out[1], out[0]] : out
     var level = sessionLocked ? 1 : Math.max(1, Math.min(4, Number(setting("brightness")) || 3))
-    var frame = JSON.stringify({ screens: order, art: filming ? art : undefined, brightness: level, pace: (filming && labPace) || Number(setting("pace")) || defaults.pace })
+    var frame = JSON.stringify({ screens: order, art: filming ? art : undefined, brightness: level, pace: Number(setting("pace")) || defaults.pace })
     if (frame === lastSent) return
     lastSent = frame
     bridge.write(frame + "\n")
@@ -430,7 +421,6 @@ Item {
           var message = JSON.parse(line)
           if (message.type === "status") { root.displays = message.displays; root.lastSent = "" }
           else if (message.type === "bars") root.bars = message.rows
-          else if (message.type === "lab") root.lab(message.order)
           else if (message.type === "health") root.health = message
           else if (message.type === "agents") root.updateAgents(message.agents)
           else if (message.type === "stats") {
@@ -513,12 +503,12 @@ Item {
     function hook(name: string, detail: string): string { root.hook(name, detail); return "ok" }
     function animate(name: string): string {
       if (name === "stop") { root.halt(); return "ok" }
-      if (name && name !== "test" && root.films.indexOf(name) < 0) return "one of: " + root.films.join(" ") + " test stop"
+      if (name && root.films.indexOf(name) < 0) return "one of: " + root.films.join(" ") + " stop"
       root.animate(name)
       return "ok"
     }
     function identify(): string { root.identify(); return "ok" }
     function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError,
-                              games: root.games, version: "2.7.1", health: root.health, trouble: root.trouble, picture: root.pictureError || (root.dots ? "ok" : ""), log: root.bridgeLog }) }
+                              games: root.games, version: "2.7.2", health: root.health, trouble: root.trouble, picture: root.pictureError || (root.dots ? "ok" : ""), log: root.bridgeLog }) }
   }
 }

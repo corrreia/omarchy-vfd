@@ -270,22 +270,12 @@ function picture(c, s, dots) {
   }
 }
 
-// How much can a display take in? The upper one gets as many new shapes as the pace allows, the lower one next to nothing,
-// and both count seconds. While they count together, the upper one keeps up.
-function test(c, s, shapes) {
-  var picture = Math.floor(s * 2), count = String(Math.floor(s / 4))
-  for (var col = 6; col < 6 + (shapes || 8); col++)
-    for (var y = 0; y < 7; y++) for (var x = 0; x < 5; x++) if (chance(picture * 281 + col * 35 + y * 5 + x) < 0.5) dot(c, col * 6 + x, y)
-  c.text[1] = c.text[3] = "         " + (count.length < 2 ? "0" : "") + count
-}
-
 // Moment n, in steps, of one film, or of all of them in a row when it has no name.
 // Another seed gives another visit from the cat. { screens: [[line, line], [line, line]], art: { character: seven rows of dots } }.
 function play(n, name, dots, seed) {
   var c = canvas(), art = {}, known = {}, count = 0, lines = []
   var all = dots ? NAMES.concat("picture") : NAMES, which = all.indexOf(name) >= 0 ? name : all[Math.floor(n / LENGTH) % all.length]
-  if (name === "test") test(c, n % LENGTH, seed)
-  else if (which === "picture") picture(c, n % LENGTH, dots)
+  if (which === "picture") picture(c, n % LENGTH, dots)
   else FILMS[which](c, n % LENGTH, (seed || 0) + Math.floor(n / LENGTH))
   for (var l = 0; l < 4; l++) {
     var line = ""

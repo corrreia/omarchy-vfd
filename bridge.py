@@ -493,7 +493,7 @@ def main():
     displays, errors, frame, pending = {}, {}, None, b""
     spectrum, bars, stats, agents, last_agents = Spectrum(), ["", ""], Stats(), Agents(), None
     next_scan, retry = 0.0, {}
-    last_status, lab_seen = None, None
+    last_status = None
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
     def paint():
@@ -546,16 +546,6 @@ def main():
                 paint()
                 # For `omarchy-shell corrreia.vfd status`: where a delay would be hiding.
                 loud = max(map(abs, struct.unpack("<%dh" % (len(spectrum.data) // 2), spectrum.data[:len(spectrum.data) // 2 * 2])), default=0)
-                # A line for trying things out while somebody watches; without the file nothing happens.
-                try:
-                    lab = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lab.json")
-                    changed = os.path.getmtime(lab)
-                    if changed != lab_seen and time.time() - changed < 30:
-                        with open(lab, encoding="utf-8") as f:
-                            say(type="lab", order=json.load(f))
-                    lab_seen = changed
-                except (OSError, ValueError):
-                    pass
                 say(type="health", sent=[displays[p].sent if p in displays else -1 for p in order],
                     queued=[displays[p].queued() if p in displays else -1 for p in order],
                     lines=[sorted(displays[p].seen) if p in displays else [] for p in order], pace=[displays[p].PACE if p in displays else 0 for p in order],
