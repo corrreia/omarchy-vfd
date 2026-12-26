@@ -20,7 +20,7 @@ Item {
 
   readonly property var defaults: ({
     enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "clock,bigclock,media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,song,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true, gameAuto: true, gameEvents: true,
-    musicBar: "wave", idleMinutes: 10, filmMinutes: 2, picture: "", pace: 640,
+    musicBar: "wave", idleMinutes: 10, filmMinutes: 2, picture: "",
     command: "", commandSeconds: 30, protocol: "epson", encoding: "auto", devices: ""
   })
   function setting(key) {
@@ -31,7 +31,6 @@ Item {
 
   // What the displays show, top one first: [[line, line], [line, line]]
   property var screens: [Vfd.blank(), Vfd.blank()]
-  property var art: ({})         // characters drawn for this picture only: { character: seven rows of dots }
   property var displays: []
   property var stats: ({})
   property var history: []       // CPU, newest last
@@ -339,7 +338,7 @@ Item {
     else if (!setting("enabled")) next = [Vfd.blank(), Vfd.blank()]
     else if (sessionLocked) next = [screenFor(setting("top") === "bigclock" ? "bigclock" : "clock", now), Vfd.blank()]   // nothing private on a locked desk
     else if (scene) {
-      next = scene.screens
+      next = scene
       if (alarm) next[1] = alarm
       if (banner) next[alarm ? 0 : 1] = Vfd.text(banner.lines, tick - banner.started)
     }
@@ -372,8 +371,6 @@ Item {
       if (banner) next[bannerAt] = Vfd.text(banner.lines, tick - banner.started)
       live = [0, 1].map(function(n) { return modes[n] === "spectrum" && n !== bannerAt && !(alarm && n === alarmAt) })
     }
-    var drawn = scene ? scene.art : {}
-    if (JSON.stringify(drawn) !== JSON.stringify(art)) art = drawn
     if (JSON.stringify(next) !== JSON.stringify(screens)) screens = next
     send(live)
   }
@@ -385,7 +382,7 @@ Item {
     var out = [live[0] ? "spectrum" : screens[0], live[1] ? "spectrum" : screens[1]]
     var order = setting("swap") && displays.length > 1 ? [out[1], out[0]] : out
     var level = sessionLocked ? 1 : Math.max(1, Math.min(4, Number(setting("brightness")) || 3))
-    var frame = JSON.stringify({ screens: order, art: filming ? art : undefined, brightness: level, pace: Number(setting("pace")) || defaults.pace })
+    var frame = JSON.stringify({ screens: order, brightness: level })
     if (frame === lastSent) return
     lastSent = frame
     bridge.write(frame + "\n")
@@ -509,6 +506,6 @@ Item {
     }
     function identify(): string { root.identify(); return "ok" }
     function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError,
-                              games: root.games, version: "2.7.2", health: root.health, trouble: root.trouble, picture: root.pictureError || (root.dots ? "ok" : ""), log: root.bridgeLog }) }
+                              games: root.games, version: "2.8.0", health: root.health, trouble: root.trouble, picture: root.pictureError || (root.dots ? "ok" : ""), log: root.bridgeLog }) }
   }
 }

@@ -41,7 +41,7 @@ function bar(part, width) {
   var dots = Math.max(0, Math.min(width * 5, Math.round(width * 5 * part))), out = ""
   for (var i = 0; i < width; i++) {
     var here = dots - 5 * i
-    out += here >= 5 ? "█" : here > 0 ? "▏▎▍▊"[here - 1] : "─"
+    out += here >= 4 ? "█" : here > 1 ? "▌" : "─"
   }
   return out
 }
@@ -61,11 +61,11 @@ function line(part, width) {
   for (var i = 0; i < width; i++) out += i < at ? "━" : i === at ? "●" : "\ue000"
   return out
 }
-var LEVELS = " ▁▂▃▄▅▆█"
+var LEVELS = " ▁▁▄▄▄██"
 function level(part) { return LEVELS[Math.max(1, Math.min(7, Math.ceil((Number(part) || 0) * 7)))] }
-// Digits three characters wide and both lines tall, from the rounded pieces in Glyphs.js.
-var DIGITS = { "0": ["╭▔╮", "╰▂╯"], "1": ["▔█ ", "▂█▂"], "2": ["══╮", "╰▂▂"], "3": ["══╮", "▂▂╯"], "4": ["╰▂█", "  █"],
-               "5": ["█══", "▂▂╯"], "6": ["╭══", "╰▂╯"], "7": ["▔▔█", "  █"], "8": ["╭═╮", "╰▂╯"], "9": ["╭═╮", "▂▂╯"] }
+// Digits three characters wide and both lines tall. The triple bar stands in for a middle and a lower stroke.
+var DIGITS = { "0": ["█▀█", "█▄█"], "1": ["▀█ ", "▄█▄"], "2": ["▀▀█", "█▄▄"], "3": ["▀▀█", "≡≡█"], "4": ["█▄█", "  █"],
+               "5": ["█▀▀", "▄▄█"], "6": ["█▄▄", "█▄█"], "7": ["▀▀█", "  █"], "8": ["█▀█", "█≡█"], "9": ["█▀█", "▀▀█"] }
 function bigclock(hhmm, colon) {
   var rows = ["", ""]
   for (var i = 0; i < hhmm.length; i++) {
