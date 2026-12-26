@@ -408,7 +408,7 @@ BarWidget {
         Setting {
           id: links
           readonly property var state: root.service ? root.service.games.links : ({})
-          readonly property var here: [state.cs2, state.rocket, state.dota, state.thunder, state.forza].filter(function(l) { return l === true || l === false })
+          readonly property var here: [state.cs2, state.rocket, state.thunder].filter(function(l) { return l === true || l === false })
           visible: here.length > 0
           label: strings.t("games")
           ToggleSwitch {
@@ -418,8 +418,6 @@ BarWidget {
           }
         }
         Hint { width: parent.width; visible: links.visible; text: strings.t("games.hint") }
-        Hint { width: parent.width; visible: links.state.dota === true; text: strings.t("games.dota") }
-        Hint { width: parent.width; visible: links.state.forza === true; text: strings.t("games.forza") }
         PanelSeparator { width: parent.width; foreground: Commons.Color.popups.text }
         Setting {
           label: strings.t("hooks")

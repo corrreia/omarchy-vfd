@@ -224,20 +224,10 @@ function game(g, stats, words, tick, now) {
     if (m.goals === undefined) return [top, center(m.over ? words.over : m.overtime ? words.overtime : g.name)]
     return [top, split("\ue024" + m.goals + " A" + m.assists + " S" + m.saves, m.score + "P")]
   }
-  if (m && m.game === "dota") {
-    var score = split(m.team === "dire" ? "DIRE " + m.dire + "-" + m.radiant : "RADIANT " + m.radiant + "-" + m.dire, (m.clock < 0 ? "-" : "") + time(Math.abs(m.clock)))
-    if (m.kills === undefined) return [score, center(m.state === "post_game" ? words.over : g.name)]
-    return [score, split("K" + m.kills + " D" + m.deaths + " A" + m.assists, m.alive ? m.gold + "G" : "\ue023 " + m.respawn + "s")]
-  }
   if (m && m.game === "thunder") {
     if (m.kind === "air") return [split(m.speed + " km/h", m.height + " m"), split((m.climb > 0 ? "+" : "") + m.climb + " m/s", m.fuel >= 0 ? words.fuel + " " + m.fuel + "%" : "")]
     var crew = m.crew >= 0 ? words.crew + " " + m.crew + (m.crews > 0 ? "/" + m.crews : "") : ""
     return [crew ? split(m.speed + " km/h", crew) : center(m.speed + " km/h"), center(clean(m.name))]
-  }
-  if (m && m.game === "forza") {
-    var gear = m.gear === 0 ? "R" : m.gear > 10 ? "N" : String(m.gear)
-    // The lap and the place only mean something in a race; the revs are worth a look at any time.
-    return [split(m.speed + " km/h", gear), m.place > 0 && tick % 40 < 16 ? split("P" + m.place + "  " + words.lap + " " + (m.lap + 1), time(m.clock)) : bar(Math.min(1, m.revs), COLS)]
   }
   var last = [stats.gpu !== null && stats.gpu >= 0 ? "GPU " + Math.round(stats.gpu) + "%" : "", stats.cpu !== null && stats.cpu >= 0 ? "CPU " + Math.round(stats.cpu) + "%" : "", stats.temp > 0 ? Math.round(stats.temp) + "°" : ""].filter(Boolean)
   var on = span(now / 1000 - g.since)
@@ -258,13 +248,6 @@ function gameNews(was, m, words) {
     if ((m.goal || 0) > (was.goal || 0)) return { lines: ["\ue024 " + words.goal + " \ue024", m.scorer + (m.speed > 0 ? "  " + Math.round(m.speed) + " km/h" : "")], seconds: 4 }
     if (m.over && !was.over && m.team >= 0) return { lines: [(m.team === 0) === (m.blue > m.orange) ? words.victory : words.defeat, m.blue + " - " + m.orange], seconds: 10 }
   }
-  if (m.game === "dota" && m.kills !== undefined && was.kills !== undefined) {
-    if (m.state === "post_game" && was.state !== "post_game" && (m.winner === "radiant" || m.winner === "dire"))
-      return { lines: [m.winner === m.team ? words.victory : words.defeat, m.radiant + " - " + m.dire], seconds: 10 }
-    if (m.kills > was.kills) return { lines: [words.kill + (m.streak > 1 ? " x" + m.streak : ""), "K" + m.kills + " D" + m.deaths + " A" + m.assists], seconds: 2 }
-  }
-  if (m.game === "forza" && m.place > 0 && m.lap === was.lap + 1 && m.last > 0)
-    return { lines: [words.lap + " " + m.lap + "  " + time(m.last) + "." + Math.floor(m.last * 10 + 0.01) % 10, m.best > 0 && m.last <= m.best ? words.best : ""], seconds: 4 }
   return null
 }
 function volume(part, muted, words) {

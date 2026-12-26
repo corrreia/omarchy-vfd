@@ -43,9 +43,7 @@ Both displays, live, and what each one shows. Pick a fixed thing, or Auto. It sp
 - **Games**: while you play, Auto keeps the game on one display and sends everything else to the other. Any Steam game, and most others, show their name, time played and how hard the computer works. Some show much more, once you flip **Connect to games** under Alerts and restart the game:
   - *Counter-Strike 2*: health, armour, money or bullets, kills, deaths, assists, score, bomb, and a shout for kills, aces and rounds.
   - *Rocket League*: score, clock, goals with their speed, and your own goals, assists, saves and points.
-  - *Dota 2*: score, clock, kills, deaths, assists, gold, time to respawn, and a shout for kills and the result. Add `-gamestateintegration` to its launch options on Steam.
   - *War Thunder*: speed, height, climb and fuel in the air; speed and crew on the ground.
-  - *Forza Horizon 4, 5 and 6*: speed, gear, revs, place, lap and lap times. In its settings, under HUD and Gameplay, set Data Out to on, with address `127.0.0.1` and port `47731`.
 - **The two displays never show the same**, whatever they are set to. If they would, one of them does as Auto does instead. A big clock wins over a plain one.
 - Music, videos and podcasts get an icon of their own. Players do not say which it is, so it is worked out from the program, the address, the album and the window's title. It can be wrong.
 - The **music bar** is a wave (made up from the song's name, not its real sound), a line, a solid bar, or just the time.
@@ -75,7 +73,7 @@ Locked session: only a dim clock. Idle for 10 minutes: blank, which also spares 
 
 ## What it reads
 
-`games.py` finds the game among the running processes. The switch uses what the games themselves offer, Valve's [Game State Integration](https://developer.valvesoftware.com/wiki/Counter-Strike:_Global_Offensive_Game_State_Integration) and Psyonix's [Stats API](https://www.rocketleague.com/en/developer/stats-api): it adds one file to CS2's `cfg` folder and sets `PacketSendRate` in Rocket League's `TAStatsAPI.ini`, and takes both back when switched off. Dota 2 gets the same kind of file as CS2. War Thunder is asked through the page it serves on this computer (`localhost:8111`, its "open map in browser"), and Forza sends its [Data Out](https://support.forza.net/hc/en-us/articles/51744149102611-Forza-Horizon-6-Data-Out-Documentation) here. Nothing reads the game's memory, and it all stays on your computer.
+`games.py` finds the game among the running processes. The switch uses what the games themselves offer, Valve's [Game State Integration](https://developer.valvesoftware.com/wiki/Counter-Strike:_Global_Offensive_Game_State_Integration) and Psyonix's [Stats API](https://www.rocketleague.com/en/developer/stats-api): it adds one file to CS2's `cfg` folder and sets `PacketSendRate` in Rocket League's `TAStatsAPI.ini`, and takes both back when switched off. War Thunder is asked through the page it serves on this computer (`localhost:8111`, its "open map in browser"). Nothing reads the game's memory, and it all stays on your computer.
 
 `watch.py` reads the files Omarchy keeps under `~/.local/state/omarchy`, its reminder timers, and `/proc`. It goes online only for the weather, while a display shows it or Auto may (`wttr.in`, and `geo.omarchy.org` when you set no place, like Omarchy's own panel), and for `omarchy-update-available`, every six hours.
 
