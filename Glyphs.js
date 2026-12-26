@@ -2,9 +2,9 @@
 // Our own 5x7 characters, one string per row of dots. bridge.py reads this same table and teaches it to the
 // displays; the panel draws from it. Plain JSON after the equals sign.
 // \ue000 on is the music wave: dots still to play, one bar and two bars into a character, then four shapes. \ue020 is a video, \ue021 a podcast, \ue022 armour, \ue023 dead, \ue024 a ball.
-// A display holds nine at a time. These belong together and are taught in one go, eight at most: the first place is kept
-// for one that comes by on its own. The everyday ones, the music, the big clock, the plain line, and a game.
-var SETS = [["▂", "▆", "▎", "▊", "↓", "↑", "☂", "◔"], ["\ue000", "\ue001", "\ue002", "\ue003", "\ue006", "\ue009", "\ue012", "▆"],
+// A display holds nine at a time. What a page needs belongs together here and is learnt in one go; only what is missing
+// is written. Levels, bars, weather, the music, the big clock, the plain line, and a game.
+var SETS = [["▂", "▆"], ["▎", "▊", "◔"], ["☂", "↓", "↑"], ["♪", "\ue000", "\ue001", "\ue002", "\ue003", "\ue006", "\ue009", "\ue012", "▆"],
             ["╭", "▔", "╮", "╰", "▂", "╯", "═"], ["━", "●", "\ue000"], ["♥", "\ue022", "\ue023", "\ue024", "⚠"]]
 var GLYPHS = {
   "▁": [".....", ".....", ".....", ".....", ".....", ".....", "#####"],

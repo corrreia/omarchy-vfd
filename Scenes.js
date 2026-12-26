@@ -2,7 +2,7 @@
 // Little films for when nothing is going on. Both displays are one stage of four lines, the upper two on one and the
 // lower two on the other. Four steps a second, and a film can be asked for any moment in between.
 // A display has room for nine shapes of our own at a time, takes a tenth of a second to learn one, and wears a little each
-// time. So films use built-in characters, but for the cat, which has its shapes learnt before they are needed.
+// time. So every film brings a set for each display, learnt while the stage is still empty.
 var COLS = 20, WIDTH = 119
 var LENGTH = 240   // steps in a film: a minute
 
@@ -15,6 +15,32 @@ function put(c, x, y, text) {
 }
 // The same "random" number for the same question, so that a film can be worked out from any step.
 function chance(n) { var v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v) }
+
+// ---------------------------------------------------------------- shapes of our own
+var ART = {}, SETS = {}   // { character: seven rows of dots }, { set: [characters] }
+// The character for one of ours, seven rows of five dots, in this set. Built-in ones cost nothing.
+function piece(set, rows) {
+  var key = rows.join("")
+  if (key.indexOf("#") < 0) return " "
+  if (key.indexOf(".") < 0) return "█"
+  if (key === "####################...............") return "▀"
+  SETS[set] = SETS[set] || []
+  var known = SETS[set].filter(function(char) { return ART[char].join("") === key })[0]
+  if (!known) { known = String.fromCharCode(0xE100 + Object.keys(ART).length); ART[known] = rows; SETS[set].push(known) }
+  return known
+}
+function mirror(rows) { return rows.map(function(row) { return row.split("").reverse().join("") }) }
+// A drawing one line tall, cut into characters. The sixth column of dots, between two characters, is not seen.
+function strip(set, sprite, shift, mirrored) {
+  var line = []
+  for (var cell = 0; cell * 6 < sprite[0].length + shift; cell++) {
+    var rows = sprite.map(function(from) { var row = ""; for (var x = 0; x < 5; x++) row += from.charAt(cell * 6 + x - shift) === "#" ? "#" : "."; return row })
+    line.push(piece(set, mirrored ? mirror(rows) : rows))
+  }
+  return line
+}
+// Both displays, or either.
+function sets(upper, lower) { return [upper, lower || upper].map(function(set) { return SETS[set].join("") }) }
 
 // ---------------------------------------------------------------- the cat makes up its mind as it goes
 // Seventeen dots wide and thirteen tall. It walks half a character at a time: legs apart when it stands square on the
@@ -32,7 +58,7 @@ var TAIL_DOWN = SITTING.slice(0, 9).concat([".#######....", ".#.#####....", ".#.
 var BLINK = SITTING.slice(0, 3).concat(["#####"], SITTING.slice(4))
 var ASLEEP = ["", "", "", "", "", "", "......######.....", "...##########....", "..#############.#", ".################", ".###########.##.#", ".################", "..##############."]
 var BREATH = ["", "", "", "", "", "", "", "...##########....", "..#############.#", ".################", ".###########.##.#", ".################", "..##############."]
-var ART = {}, SETS = {}, POSES = {}
+var POSES = {}
 // Cuts a drawing into characters: [the upper line, the lower line]. Its feet are on the lowest dot, and the two rows
 // between the lines are not seen. Shapes that are not built in get a character of their own in that set.
 function cut(set, sprite, shift, mirrored) {
@@ -43,15 +69,9 @@ function cut(set, sprite, shift, mirrored) {
       for (var y = 0; y < 7; y++) {
         var row = ""
         for (var x = 0; x < 5; x++) row += (sprite[first + y] || "").charAt(cell * 6 + x - shift) === "#" ? "#" : "."
-        rows.push(mirrored ? row.split("").reverse().join("") : row)
+        rows.push(row)
       }
-      var key = rows.join("")
-      if (key.indexOf("#") < 0) { line.push(" "); continue }
-      if (key.indexOf(".") < 0) { line.push("█"); continue }
-      if (key === "####################...............") { line.push("▀"); continue }
-      var known = SETS[set].filter(function(char) { return ART[char].join("") === key })[0]
-      if (!known) { known = String.fromCharCode(0xE100 + Object.keys(ART).length); ART[known] = rows; SETS[set].push(known) }
-      line.push(known)
+      line.push(piece(set, mirrored ? mirror(rows) : rows))
     }
     return line
   })
@@ -151,22 +171,29 @@ function visit(seed) {
 function cat(c, s, seed) {
   var acts = visit(seed)
   for (var i = 0; i < acts.length; i++)
-    if (s < acts[i][1] || i === acts.length - 1) { acts[i][2](c, Math.min(s, acts[i][1] - 0.01) - acts[i][0]); return acts[i][3].map(function(set) { return SETS[set].join("") }) }
+    if (s < acts[i][1] || i === acts.length - 1) { acts[i][2](c, Math.min(s, acts[i][1] - 0.01) - acts[i][0]); return sets(acts[i][3][0], acts[i][3][1]) }
 }
 
 // ---------------------------------------------------------------- the others
-// A tiling desktop having a busy minute: windows open, make room for each other, and one moves to the other display.
+// A tiling desktop having a busy minute: windows open, fill with text, make room for each other, and one moves to the
+// other display.
+var PANE = { left: ["#####", "#####", "#....", "#.###", "#....", "#.##.", "#...."], top: ["#####", "#####", ".....", "#####", ".....", "###.#", "....."],
+             bare: ["#####", "#####", ".....", ".....", ".....", ".....", "....."], right: ["#####", "#####", "....#", "....#", "....#", "....#", "....#"],
+             low: ["#....", "#.###", "#....", "#.#..", "#....", "#....", "#####"], text: [".....", "##.##", ".....", "####.", ".....", ".....", "#####"],
+             floor: [".....", ".....", ".....", ".....", ".....", ".....", "#####"], corner: ["....#", "....#", "....#", "....#", "....#", "....#", "#####"],
+             cursor: [".....", "####.", "####.", "####.", "####.", ".....", "#####"] }
+for (var pane in PANE) PANE[pane] = piece("desk", PANE[pane])
 var DESK = [   // when, then the windows there are: [name, left, right, display]
   [0, []],
-  [6, [["btop", 0, 19, 0]]],
-  [30, [["btop", 0, 9, 0], ["nvim", 10, 19, 0]]],
-  [58, [["btop", 0, 5, 0], ["nvim", 6, 12, 0], ["~", 13, 19, 0]]],
-  [88, [["btop", 0, 9, 0], ["nvim", 10, 19, 0], ["~", 0, 19, 1]]],
-  [116, [["btop", 0, 9, 0], ["nvim", 10, 19, 0], ["~", 0, 9, 1], ["mpv", 10, 19, 1]]],
-  [146, [["nvim", 0, 19, 0], ["~", 0, 9, 1], ["mpv", 10, 19, 1]]],
-  [176, [["nvim", 0, 19, 0], ["mpv", 0, 19, 1]]],
-  [204, [["nvim", 0, 19, 0]]],
-  [226, []]
+  [8, [["a", 0, 19, 0]]],
+  [36, [["a", 0, 9, 0], ["b", 10, 19, 0]]],
+  [64, [["a", 0, 5, 0], ["b", 6, 12, 0], ["c", 13, 19, 0]]],
+  [92, [["a", 0, 9, 0], ["b", 10, 19, 0], ["c", 0, 19, 1]]],
+  [120, [["a", 0, 9, 0], ["b", 10, 19, 0], ["c", 0, 9, 1], ["d", 10, 19, 1]]],
+  [148, [["b", 0, 19, 0], ["c", 0, 9, 1], ["d", 10, 19, 1]]],
+  [178, [["b", 0, 19, 0], ["d", 0, 19, 1]]],
+  [206, [["b", 0, 19, 0]]],
+  [228, []]
 ]
 function desk(c, s) {
   var k = 0
@@ -181,57 +208,99 @@ function desk(c, s) {
     if (!from || from[3] !== w[3]) from = point(w)
     var left = Math.round(from[1] + (to[1] - from[1]) * part), right = Math.round(from[2] + (to[2] - from[2]) * part), y = w[3] * 2
     if (right - left < 1) return
-    var inside = right - left - 1, name = w[0].slice(0, inside), work = ""
-    for (var i = 0; i < inside; i++) work += "─"
-    put(c, left, y, "┌" + (name + work).slice(0, inside) + "┐")
-    put(c, left, y + 1, "└" + work + "┘")
+    var born = 0, inside = right - left - 1
+    for (var b = k; b >= 0 && find(DESK[b][1], w[0]); b--) born = DESK[b][0]
+    // Text comes in line by line, with a gap here and there; the one opened last has the cursor.
+    var typed = Math.floor((s - born - 4) * 1.2), top = PANE.left, low = PANE.low
+    for (var i = 0; i < inside; i++) {
+      var word = chance(i * 7 + w[0].charCodeAt(0) * 13) < 0.75, more = chance(i * 5 + w[0].charCodeAt(0) * 31) < 0.6 && i < inside - 1
+      top += i < typed && word ? PANE.top : PANE.bare
+      low += i === typed - inside && w === now[now.length - 1] ? PANE.cursor : i < typed - inside && more ? PANE.text : PANE.floor
+    }
+    put(c, left, y, top + PANE.right)
+    put(c, left, y + 1, low + PANE.corner)
   })
+  return sets("desk")
 }
 
-// Two paddles and a ball, over both displays. Nobody ever quite wins.
+// Two paddles and a ball, over both displays. Nobody ever quite wins. The ball has six places in a character.
+var BALLS = [0, 1, 2, 3, 4, 5].map(function(place) {
+  var rows = []
+  for (var y = 0; y < 7; y++) rows.push(y >= (place >> 1) * 2 && y < (place >> 1) * 2 + 3 ? (place % 2 ? "..###" : "###..") : ".....")
+  return piece("ball", rows)
+})
+var PADDLES = [piece("ball", ["...##", "...##", "...##", "...##", "...##", "...##", "...##"]), piece("ball", ["##...", "##...", "##...", "##...", "##...", "##...", "##..."])]
+var NET = piece("ball", ["....#", "....#", ".....", ".....", "....#", "....#", "....."])
 function ball(c, s) {
-  // Eight half lines tall: the ball lights the upper or the lower half of a character.
   function fold(v, most) { v = v % (2 * most); return v > most ? 2 * most - v : v }
-  var x = 1 + Math.floor(fold(s * 1.1 + 4, 17)), y = Math.floor(fold(s * 0.43 + 2, 7.99))
-  var ahead = fold(s * 0.43 + 2, 7.99) / 2 - 0.5
-  function paddle(col, late) { var top = Math.max(0, Math.min(2, Math.round(ahead + late))); put(c, col, top, "█"); put(c, col, top + 1, "█") }
-  paddle(0, 0.5 * Math.sin(s / 7))
-  paddle(19, 0.5 * Math.sin(s / 5))
-  put(c, x, Math.floor(y / 2), y % 2 ? "▄" : "▀")
+  var x = 2 + Math.floor(fold(s * 1.7 + 9, 35.99)), high = fold(s * 0.62 + 3, 11.99), y = Math.floor(high)
+  function paddle(side, late) { var top = Math.max(0, Math.min(2, Math.round(high / 3 - 1 + late))); put(c, side * 19, top, PADDLES[side]); put(c, side * 19, top + 1, PADDLES[side]) }
+  for (var line = 0; line < 4; line++) put(c, 9, line, NET)
+  paddle(0, x < 14 ? 0 : 0.8 * Math.sin(s / 9))
+  paddle(1, x > 25 ? 0 : 0.8 * Math.sin(s / 7))
+  put(c, x >> 1, Math.floor(y / 3), BALLS[y % 3 * 2 + x % 2])
+  return sets("ball")
 }
 
-// Snow falls past both displays and settles on the lower one.
+// A winter night: the moon above, a tree and a snowman below, and snow that settles.
+var STAR = ["..#..", "#.#.#", ".###.", "#.#.#", "..#.."], CRUMB = [".#...", "###..", ".#..."], NONE = "....."
+var MOON = ["....####...", "..####.....", ".####......", ".###.......", "####.......", "####.......", "####.......", "####.......", "####......#", ".####...##.", ".#########.", "..#######..", "....###...."]
+var FLAKES = {}, SKY = cut("snow above", MOON, 0, false)
+;["snow above", "snow below"].forEach(function(set) {
+  FLAKES[set] = [[piece(set, STAR.concat([NONE, NONE])), piece(set, [NONE, NONE].concat(STAR))],
+                 [0, 2, 4].map(function(top) { var rows = []; for (var y = 0; y < 7; y++) rows.push(CRUMB[y - top] || NONE); return piece(set, rows) })]
+})
+var TREE = [piece("snow below", ["..#..", "..#..", ".###.", ".###.", "#####", ".###.", "#####"]), piece("snow below", [".###.", "#####", ".###.", "#####", "#####", "..#..", "..#.."])]
+var SNOWMAN = [piece("snow below", [".###.", ".###.", "#####", ".###.", "#.#.#", "#####", ".###."]), piece("snow below", [".###.", "#####", "##.##", "#####", "##.##", "#####", ".###."])]
 function snow(c, s) {
-  var ground = [], flakes = 12, x, i
+  var ground = [], flakes = 13, x, i
+  for (i = 0; i < 2; i++) put(c, 15, i, SKY[i].join(""))
   for (x = 0; x < COLS; x++) ground.push(0)
   for (i = 0; i < flakes; i++) {
-    var pace = 0.22 + chance(i) * 0.25, fall = Math.ceil(4.5 / pace), first = Math.floor(chance(i + 50) * fall)
+    var steps = i % 3 ? 3 : 2, pace = 0.24 + chance(i) * 0.22, fall = Math.ceil(4 / pace), first = Math.floor(chance(i + 50) * fall)
     for (var from = first, k = 0; from <= s; from += fall, k++) {
       var seed = i * 31 + k * 7, age = s - from
       x = Math.floor(chance(seed + 3) * COLS)
-      if (age < fall) put(c, x + Math.sin(age / 5 + i) * 0.8, Math.floor(age * pace), ["*", "∙", "°"][i % 3])
-      else ground[x] += 0.45
+      if (age >= fall) { ground[x] += 0.25; continue }
+      var high = age * pace, line = Math.min(3, Math.floor(high))
+      put(c, x, line, FLAKES[line < 2 ? "snow above" : "snow below"][steps - 2][Math.min(steps - 1, Math.floor((high - line) * steps))])
     }
   }
   var melt = Math.max(0, s - LENGTH + 20) / 4
   for (x = 0; x < COLS; x++) {
     var deep = Math.round(Math.min(3, (ground[x] * 2 + (ground[x - 1] || 0) + (ground[x + 1] || 0)) / 4) - melt)
-    if (deep > 0) c[3][x] = ["▁", "▄", "█"][deep - 1]
+    if (deep > 0) c[3][x] = ["_", "▄", "█"][deep - 1]
   }
+  ;[2, 4, 17].forEach(function(at) { c[2][at] = TREE[0]; c[3][at] = TREE[1] })
+  if (s > 70) c[3][11] = SNOWMAN[1]   // somebody is building one
+  if (s > 100) c[2][11] = SNOWMAN[0]
+  return sets("snow above", "snow below")
 }
 
-// Fish go by, and bubbles rise from one display to the next.
-var FISH = [["><(((°>", 3, 0.4, 0], ["<°)))><", 1, -0.33, 40], ["><>", 2, 0.7, 70], ["<><", 0, -0.55, 110], ["><((((°>", 3, 0.3, 130], ["><>", 1, 0.6, 165], ["<°)))><", 2, -0.45, 175]]
+// Fish go by, one way above and the other below, and bubbles rise from one display to the next.
+var FISH = [["......###..", "#....#####.", "##..#####.#", ".##########", "##..#######", "#....#####.", "......###.."],
+            ["......###..", ".....#####.", "#...#####.#", "###########", "#...#######", ".....#####.", "......###.."]]   // its tail beats
+var FRY = [".....", ".....", "#.##.", "###.#", "#.##.", ".....", "....."]
+var SEA = {}
+;["sea above", "sea below"].forEach(function(set, below) {
+  SEA[set] = { fish: [strip(set, FISH[0], 0, !below), strip(set, FISH[1], 3, !below)], fry: piece(set, below ? FRY : mirror(FRY)),
+               bubble: piece(set, [".....", ".....", "..#..", ".#.#.", "..#..", ".....", "....."]) }
+})
+SEA.ring = piece("sea above", [".....", ".###.", "#..##", "#...#", "#...#", ".###.", "....."])
+SEA.weed = [["..#..", ".##..", ".#...", ".##..", "..##.", "...#.", "..##."], ["..#..", "..##.", "...#.", "..##.", ".##..", ".#...", ".##.."]].map(function(rows) { return piece("sea below", rows) })
+var SWIM = [[3, 1.1, 0], [0, 0.9, 6], [1, 1.5, 62, true], [2, 1.3, 58], [1, 0.8, 96], [3, 1.6, 104, true], [2, 0.9, 128], [0, 1.4, 140], [3, 1.2, 172], [1, 1.1, 178], [0, 1.7, 196, true]]   // line, speed, when, a small one
 function sea(c, s) {
+  [3, 8, 9, 15].forEach(function(x) { put(c, x, 3, SEA.weed[(Math.floor(s / 5) + x) % 2]) })
   for (var n = 0; n < 9; n++) {
     var age = s - 10 - n * 24
-    if (age >= 0 && age < 26) put(c, 1 + chance(n + 7) * 17 + Math.sin(age / 3) * 0.7, 3 - Math.floor(age / 6.5), age < 8 ? "∙" : age < 17 ? "°" : "o")
+    if (age >= 0 && age < 26) { var line = 3 - Math.floor(age / 6.5); put(c, 1 + chance(n + 7) * 17 + Math.sin(age / 3) * 0.7, line, line ? SEA[line < 2 ? "sea above" : "sea below"].bubble : SEA.ring) }
   }
-  FISH.forEach(function(f) {
-    if (s < f[3]) return
-    var gone = Math.floor((s - f[3]) * Math.abs(f[2]))
-    put(c, f[2] > 0 ? gone - f[0].length : COLS - gone, f[1], f[0])
+  SWIM.forEach(function(f) {
+    if (s < f[2]) return
+    var below = f[0] > 1, kind = SEA[below ? "sea below" : "sea above"], half = Math.floor((s - f[2]) * f[1]) - 5, cells = f[3] ? [kind.fry] : kind.fish[(half % 2 + 2) % 2]
+    cells.forEach(function(char, i) { var x = Math.floor(half / 2) + i; put(c, below ? x : COLS - 1 - x, f[0], char) })
   })
+  return sets("sea above", "sea below")
 }
 
 // Somebody is typing on the display above; the answer comes on the one below.
@@ -275,12 +344,15 @@ var NAMES = ["cat", "desk", "ball", "shell", "sea", "snow"]
 // from the cat. Returns { screens: [[line, line], [line, line]], art: { character: seven rows of dots },
 // sets: [the characters the upper display should know, the lower one] }.
 function play(n, name, dots, seed) {
-  var c = stage(), art = {}, sets, all = dots ? NAMES.concat("picture") : NAMES, which = all.indexOf(name) >= 0 ? name : all[Math.floor(n / LENGTH) % all.length]
+  var c = stage(), art = {}, known, all = dots ? NAMES.concat("picture") : NAMES, turn = Math.floor(n / LENGTH), which = all.indexOf(name) >= 0 ? name : all[turn % all.length]
   if (which === "picture") picture(c, n % LENGTH, dots, art)
   else {
-    sets = FILMS[which](c, n % LENGTH, (seed || 0) + Math.floor(n / LENGTH))
-    if (sets) art = ART
+    known = FILMS[which](c, n % LENGTH, (seed || 0) + turn)
+    // The stage stays empty for a moment: time to learn the shapes. One that needs none lets the next one learn ahead.
+    if (known && which !== "cat" && n % LENGTH < 6) c = stage()
+    if (!known && !name) { var next = FILMS[all[(turn + 1) % all.length]]; known = next && next(stage(), 0, (seed || 0) + turn + 1) }
+    if (known) art = ART
   }
   var lines = c.map(function(row) { return row.join("") })
-  return { screens: [[lines[0], lines[1]], [lines[2], lines[3]]], art: art, sets: sets }
+  return { screens: [[lines[0], lines[1]], [lines[2], lines[3]]], art: art, sets: known }
 }

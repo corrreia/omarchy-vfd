@@ -32,7 +32,7 @@ class Fake:
                 if x == 20: x, y = 0, 1 - y
         return ["".join(r) for r in rows]
 
-sys.path.insert(0, root); import bridge; names = {v: k for k, v in bridge.GLYPHS.items()}; assert len(bridge.GLYPHS) > 15 and [len(g) for g in bridge.SETS] == [8, 8, 7, 3, 5]
+sys.path.insert(0, root); import bridge; names = {v: k for k, v in bridge.GLYPHS.items()}; assert len(bridge.GLYPHS) > 15 and [len(g) for g in bridge.SETS] == [2, 3, 3, 9, 7, 3, 5]
 
 for proto in ("epson", "cd5220"):
     a, b = Fake(proto == "cd5220"), Fake(proto == "cd5220")
@@ -59,10 +59,12 @@ for proto in ("epson", "cd5220"):
     if pt:  # the redraw every so often leaves ours alone, and puts the rest right
         frame([["♪ abc", ""], ["", ""]], 1); a.pump(1); n = len(a.buf); a.pump(16); again = a.buf[n:]
         assert b"abc" in again and b"\x1b&" not in again, again
-        # A set is learnt once, all together, and from then on only called upon; one that comes by does not push it out.
+        # A set is learnt once, all together, and whatever fits together ends up staying: the third time round nothing is learnt.
         before = a.taught
-        for i, line in enumerate(["╭▔╮ ╰▂╯", "══╮", "♪ ╰▂█", "╭═╮ ▂▂╯", "⏸ ╭▔╮"] * 3): frame([[line, ""], ["", ""]], 1); assert a.pump(2 if i < 1 else .5)[0].rstrip() == line, (i, line, a.pump(.5))
-        assert a.taught - before <= 8 + 6, (before, a.taught)
+        for i, line in enumerate(["╭▔╮ ╰▂╯", "══╮", "♪ ╰▂█", "╭═╮ ▂▂╯", "⏸ ╭▔╮"] * 3):
+            if i == 10: before = a.taught
+            frame([[line, ""], ["", ""]], 1); assert a.pump(2 if i < 10 else .5)[0].rstrip() == line, (i, line, a.pump(.5))
+        assert a.taught == before, (before, a.taught)
     p.stdin.close(); p.wait(5); assert a.pump() == [" " * 20] * 2, "cleared on exit"
     out = [json.loads(l) for l in p.stdout.read().decode().splitlines()]
     assert [d["ok"] for d in next(m for m in out if m["type"] == "status")["displays"]] == [True, True]
@@ -146,7 +148,7 @@ console.log("ok Vfd.js"); console.log(clock("16:04:32","quarta-feira",23,"dezemb
 '''
 films = open(root + "/Scenes.js").read().replace(".pragma library", "") + r'''
 const A=require("assert"),all=[],visited=new Set();let odd=0;
-function run(name,dots,seed){const lit=[0,0];for(let n=0;n<LENGTH;n+=.5){const p=play(n,name,dots,seed);p.screens.forEach((d,k)=>{d.forEach(l=>{A.equal(l.length,20);for(const c of l)if(c>="\ue100"&&c<"\uf000")A(p.art[c]&&(name==="picture"||name==="cat"),name+n)});if(d.join("").trim())lit[k]++});all.push(p)}A(lit[0]>8&&lit[1]>8,name+" uses both displays "+seed+" "+lit)}
+function run(name,dots,seed){const lit=[0,0];for(let n=0;n<LENGTH;n+=.5){const p=play(n,name,dots,seed);p.screens.forEach((d,k)=>{d.forEach(l=>{A.equal(l.length,20);for(const c of l)if(c>="\ue100"&&c<"\uf000")A(p.art[c],name+n)});if(d.join("").trim())lit[k]++});all.push(p)}A(lit[0]>8&&lit[1]>8,name+" uses both displays "+seed+" "+lit)}
 for(const [name,dots] of NAMES.map(n=>[n]).concat([["picture",TALL],["picture",LOW]]))run(name,dots,0);
 for(let seed=1;seed<41;seed++)run("cat",null,seed);
 for(let seed=0;seed<400;seed++){const v=visit(seed);let end=0;for(const [from,to] of v){A(from===end&&to>from);end=to}if(end>LENGTH)odd++;visited.add(v.map(a=>a[1]).join())}A(visited.size>390&&odd===0,"visits "+visited.size+" "+odd);
@@ -176,8 +178,8 @@ if __name__ == "__main__":  # what each display is sent: little text, and shapes
             before = m.writes; picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][n]]
             sizes.append(len(p.draw(shown, picture_, m))); shown = picture_
             assert f["art"] or m.writes == before
-    # The cat: whatever it needs is there before it shows, and a display only learns while nothing on it moves.
-    cats, writes = [f for f in films if f.get("sets")], [0, 0]; assert len(cats) == 41 * 480
+    # Whatever a film needs is there before it shows, and a display only learns while nothing on it moves.
+    cats, writes = [f for f in films if f.get("sets")], [0, 0]; assert len(cats) == 45 * 480
     for n in (0, 1):
         m, shown, busy = bridge.Memory(), None, 0
         for k, f in enumerate(cats):
@@ -186,9 +188,10 @@ if __name__ == "__main__":  # what each display is sent: little text, and shapes
             assert not (busy > 0 and changed), ("moves while it learns", n, k % 480 / 2, k // 480)
             before = m.writes; p.draw(shown, picture_, m, [bridge.columns(f["art"][c]) for c in f["sets"][n]]); shown = picture_; busy -= 1
             if m.writes > before: busy = 8 * bridge.Display.TEACHING * (m.writes - before)
-            if k % 480 > 8: assert m.writes - before in (0, 8, 9), (m.writes - before, k)
+            assert m.writes - before <= 9, (m.writes - before, k)
+            assert all(c in f["sets"][n] or c < "\ue100" for l in f["screens"][n] for c in l) or not 0 < k // 480 < 5, k   # the cat stands still in its old shapes meanwhile
             assert len(f["sets"][n]) <= 9
-        writes[n] = round(m.writes / 41)
-    print("ok cat, shapes learnt a visit:", writes)
+        writes[n] = round(m.writes / 45)
+    print("ok films with shapes, learnt in each:", writes)
     assert bridge.layout("\ue100", "ascii", {"\ue100": ["#####"] * 7})[0] == (None, 0x23); print("ok films", round(sum(sizes) / (len(films) / 8)), "bytes/s")
 print(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)

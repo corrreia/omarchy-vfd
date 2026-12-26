@@ -54,7 +54,7 @@ def load_sets():
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Glyphs.js"), encoding="utf-8") as f:
             sets = json.loads(f.read().split("var SETS =", 1)[1].split("var GLYPHS", 1)[0])
-        return [[GLYPHS[c] for c in group][:Memory.SIZE - 1] for group in sets]
+        return [[GLYPHS[c] for c in group][:Memory.SIZE] for group in sets]
     except (OSError, ValueError, IndexError, KeyError):
         return []
 
@@ -110,14 +110,17 @@ class Memory:
     """The nine places a display has for characters of ours. Each command fills them from the first on, and more than nine
     are refused. Every write goes to memory that wears out and takes a tenth of a second, so what is there is used again.
 
-    The first place is for one that comes by on its own; the sets in Glyphs.js go after it, and stay."""
+    What a page needs is a set in Glyphs.js, so that it is learnt at once and not one by one."""
     SIZE, FIRST = 9, 0x27  # the codes they borrow: ' ( ) * + , - . /
 
     def __init__(self):
-        self.places, self.writes = [], 0
+        self.places, self.writes, self.recent = [], 0, []  # `recent`: what was shown, the latest last
 
     def code(self, shape):
         return self.FIRST + self.places.index(shape)
+
+    def seen(self, shapes):
+        self.recent = [s for s in self.recent if s not in shapes][-4 * self.SIZE:] + shapes
 
     def missing(self, shapes):
         return [s for s in shapes if s not in self.places]
@@ -130,15 +133,25 @@ class Memory:
         return b"\x1b&\x01" + bytes([self.FIRST, self.FIRST + len(shapes) - 1, 5]) + b"".join(shapes)
 
     def prepare(self, shapes, together=()):
-        """Bytes that teach what these need, in one go: the whole set a film brings, or the set they belong to."""
-        if self.missing(together):
-            return self.learn(list(together))
+        """Bytes that teach what is missing of these, and of the set they belong to or the one a film brings. Only that: the
+        rest stays where it is, and what is still of use is not written over."""
         new = self.missing(shapes)
-        group = max(SETS, key=lambda g: sum(s in g for s in new), default=[])  # the one that serves the most of them
-        if not any(s in group for s in new):
-            return self.learn(new) if new else b""
-        alone = [s for s in new if s not in group][:1] or self.places[:1] or [bytes(5)]
-        return self.learn(alone + group)
+        if not new and not self.missing(together):
+            return b""
+        group = list(together) or max(SETS, key=lambda g: (sum(s in g for s in new), sum(s in self.places for s in g)), default=[])  # serves the most of them
+        if not together and not any(s in group for s in new):
+            group = []
+        want = (list(shapes) + [s for s in group if s not in shapes])[:self.SIZE]
+        back = [self.recent.index(s) for s in new if s in self.recent]
+        if back:  # one that was here a moment ago: if all that was shown since fits as well, let it stay this time
+            both = want + [s for s in self.recent[min(back):] if s not in want]
+            want = both if len(both) <= self.SIZE else want
+        new, kept = self.missing(want), []
+        while len(kept) != sum(s in want for s in self.places[:len(new) + len(kept)]):  # these are in the way: along they come
+            kept = [s for s in self.places[:len(new) + len(kept)] if s in want]
+        if len(new) + len(self.places) <= self.SIZE:  # still room: the others move up, and all of them stay
+            kept = list(self.places)
+        return self.learn(new + kept)
 
 
 SETS = load_sets()
@@ -183,6 +196,7 @@ class Protocol:
         later = memory.missing(together) and not memory.missing(own)
         if not later:  # before anything is drawn, so that it then shows all at once
             out += memory.prepare(list(own), together)
+        memory.seen(list(dict.fromkeys(value for row in after for number, value in row if number == "own")))
 
         def move(row, x):
             nonlocal last
@@ -214,7 +228,7 @@ class Protocol:
                 left.remove(shape)
             out += b"\x1b%\x00"
         if later:
-            out += memory.learn(list(together))
+            out += memory.prepare((), together)
         return bytes(out)
 
 
