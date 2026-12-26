@@ -19,6 +19,8 @@ second = home + "/games disk"
 put(steam + "/steamapps/libraryfolders.vdf", '"libraryfolders" { "0" { "path" "%s" } "1" { "path" "%s" } }' % (steam, second))
 put(second + "/steamapps/appmanifest_730.acf", '"AppState" { "appid" "730" "name" "Counter-Strike 2" }')
 os.makedirs(second + "/steamapps/common/Counter-Strike Global Offensive/game/csgo/cfg")
+dota = second + "/steamapps/common/dota 2 beta/game/dota/cfg"; os.makedirs(dota)
+for app, name in (("570", "Dota 2"), ("236390", "War Thunder"), ("1551360", "Forza Horizon 5")): put(second + "/steamapps/appmanifest_%s.acf" % app, '"AppState" { "appid" "%s" "name" "%s" }' % (app, name))
 ini = second + "/steamapps/common/rocketleague/TAGame/Config/DefaultStatsAPI.ini"
 mine = os.path.dirname(ini) + "/TAStatsAPI.ini"
 TEXT = "[TAGame.MatchStatsExporter_TA]\r\nPort=49123\r\nPacketSendRate=0\r\n; keep me \u00e7\r\n"
@@ -36,10 +38,11 @@ assert found == {"id": "730", "name": "Counter-Strike 2", "since": 1000 + 5000 /
 
 # on and off again leaves everything as it was
 before = both()
-assert G.connected() == {"cs2": False, "rocket": False}
-G.connect(True); assert G.connected() == {"cs2": True, "rocket": True}; key = G.token(); G.connect(True); assert G.token() == key and len(key) == 32
+ALL = ("cs2", "rocket", "dota", "thunder", "forza"); assert G.connected() == dict.fromkeys(ALL, False)
+G.connect(True); assert G.connected() == dict.fromkeys(ALL, True); key = G.token(); G.connect(True); assert G.token() == key and len(key) == 32
 assert "=4\r\n; keep me" in both()[1].decode("utf-16") and both()[0].count(b"\r\n") == before[0].count(b"\r\n")
-G.connect(False); assert G.connected() == {"cs2": False, "rocket": False} and both() == before
+G.connect(False); assert G.connected() == dict.fromkeys(ALL, False) and both() == before and os.listdir(dota) == [] and not os.path.exists(home + "/.local/state/omarchy-vfd")
+G.connect(False); os.makedirs(dota + "/gamestate_integration"); G.connect(True); put(dota + "/gamestate_integration/other.cfg", "x"); G.connect(False); assert os.listdir(dota + "/gamestate_integration") == ["other.cfg"]
 G.connect(True); key = G.token()
 
 # the real thing, end to end
@@ -83,4 +86,38 @@ m = until(lambda s: match(s) and match(s).get("goal"), 12)["match"]
 assert (m["blue"], m["orange"], m["clock"], m["goals"], m["team"], m["scorer"]) == (1, 2, 192, 1, 1, "Jo\u00e3o"), m
 link.sendall(rl("MatchDestroyed", {})); until(lambda s: s["game"] and not match(s))
 gone(50); until(lambda s: s["game"] is None)
+
+# Dota 2
+process(60, "/home/x/reaper", "SteamLaunch", "AppId=570", "--", "dota2"); until(lambda s: s["game"] and s["game"]["id"] == "570"); time.sleep(.5)
+def dt(**me): return dict(map={"clock_time": 754, "game_state": "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS", "radiant_score": 14, "dire_score": 9, "win_team": "none"},
+    player=dict({"activity": "playing", "team_name": "radiant", "kills": 5, "deaths": 1, "assists": 7, "gold": 1830, "kill_streak": 3}, **me), hero={"level": 12, "alive": False, "respawn_seconds": 21, "health_percent": 0})
+assert post("wrong", **dt()) == 403 and post(key, **dt()) == 200; m = until(match)["match"]
+assert (m["game"], m["radiant"], m["kills"], m["respawn"], m["alive"], m["state"]) == ("dota", 14, 5, 21, False, "game_in_progress"), m
+assert post(key, map=dt()["map"], player={"team2": {"player0": {"kills": 9}}}) == 200; until(lambda s: match(s) and "kills" not in match(s))
+for odd in ({}, {"map": 3, "player": []}, {"map": {"game_state": None}, "hero": None}): assert post(key, **odd) == 200
+until(lambda s: s["game"] and not match(s)); gone(60)
+
+# War Thunder: its page, played by us
+import http.server
+PAGE = {"/state": {"valid": True, "H, m": 4936, "IAS, km/h": 185, "Vy, m/s": 3.2, "Mfuel, kg": 750, "Mfuel0, kg": 1000}, "/indicators": {"valid": True, "type": "so_4050_vautour", "speed": 51.4}}
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self): self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(PAGE[self.path]).encode())
+    def log_message(self, *a): pass
+page = http.server.ThreadingHTTPServer(("127.0.0.1", 8111), Page); threading.Thread(target=page.serve_forever, daemon=True).start()
+process(70, "/home/x/WarThunder/linux64/aces"); m = until(match)["match"]; assert (m["kind"], m["speed"], m["height"], m["climb"], m["fuel"]) == ("air", 185, 4936, 3, 75), m
+PAGE["/state"] = {"valid": False}; PAGE["/indicators"] = {"valid": True, "army": "tank", "type": "tankModels/us_m4a1", "speed": -12.6, "crew_current": 4, "crew_total": 5}
+m = until(lambda s: match(s) and match(s)["kind"] == "ground")["match"]; assert (m["speed"], m["crew"], m["crews"], m["name"]) == (12, 4, 5, "US M4A1"), m
+PAGE["/indicators"] = {"valid": False}; until(lambda s: s["game"] and not match(s)); page.shutdown(); page.server_close(); gone(70)
+
+# Forza Horizon
+import struct
+def fh(on=1, size=324, **v):
+    b = bytearray(size); struct.pack_into("<i", b, 0, on); struct.pack_into("<fff", b, 8, 8000, 900, 6000)
+    if size == 324: struct.pack_into("<f", b, 256, 50.0); struct.pack_into("<ff", b, 296, 71.23, 71.23); struct.pack_into("<fHB", b, 308, 83.5, 2, 3); b[319] = 4
+    return bytes(b)
+process(80, "/home/x/reaper", "SteamLaunch", "AppId=1551360", "--", "x"); until(lambda s: s["game"] and s["game"]["id"] == "1551360"); time.sleep(.5)
+udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); udp.sendto(fh(), ("127.0.0.1", G.FORZA_PORT)); m = until(match)["match"]
+assert (m["speed"], m["revs"], m["gear"], m["place"], m["lap"], m["clock"], m["last"]) == (180, .75, 4, 3, 2, 83, 71.2), m
+assert G.forza(b"") is G.forza(fh(size=311)) is G.forza(bytes(b"\xff" * 324)) is None; time.sleep(.3); udp.sendto(fh(on=0), ("127.0.0.1", G.FORZA_PORT)); until(lambda s: s["game"] and not match(s))
+gone(80); until(lambda s: s["game"] is None)
 p.stdin.close(); p.wait(5); print("ok games")
