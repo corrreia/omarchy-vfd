@@ -502,26 +502,52 @@ BarWidget {
           }
         }
         Hint { width: parent.width; text: strings.t("films.hint") }
-        Row {
-          spacing: Style.space(6)
-          Repeater {
-            model: root.service ? root.service.films : []
-            Choice {
-              required property string modelData
-              text: strings.t("film." + modelData)
-              selected: !!root.service && root.service.filming && root.service.filmName === modelData
-              onClicked: root.service.animate(modelData)
+        // A small menu: open it, try one, and close it to go back to what was there.
+        Setting {
+          id: trying
+          property bool open: false
+          readonly property bool playing: !!root.service && root.service.filming
+          label: strings.t("films.try")
+          Choice {
+            visible: trying.playing
+            text: "■ " + strings.t("film.stop")
+            selected: true
+            onClicked: root.service.halt()
+          }
+          Choice {
+            text: strings.t(trying.open ? "films.close" : "films.open") + (trying.open ? " ▴" : " ▾")
+            onClicked: {
+              trying.open = !trying.open
+              if (!trying.open && trying.playing) root.service.halt()
+            }
+          }
+        }
+        Rectangle {
+          visible: trying.open
+          width: parent.width
+          height: filmChoices.height + 2 * Style.space(8)
+          color: "transparent"
+          border.width: 1
+          border.color: root.faint
+          Flow {
+            id: filmChoices
+            x: Style.space(8)
+            y: Style.space(8)
+            width: parent.width - 2 * Style.space(8)
+            spacing: Style.space(6)
+            Repeater {
+              model: root.service ? root.service.films : []
+              Choice {
+                required property string modelData
+                text: strings.t("film." + modelData)
+                selected: trying.playing && root.service.filmName === modelData
+                onClicked: root.service.animate(modelData)
+              }
             }
           }
         }
         Row {
           spacing: Style.space(6)
-          Choice {
-            visible: !!root.service && root.service.filming
-            text: "■ " + strings.t("film.stop")
-            selected: true
-            onClicked: root.service.halt()
-          }
           Choice {
             visible: !!(root.service && root.service.displays.length > 1)
             text: strings.t("swap")

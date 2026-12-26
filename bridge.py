@@ -169,7 +169,7 @@ class Display:
 
     def __init__(self, path, protocol, speed):
         self.path, self.protocol, self.shown, self.level, self.taught = path, protocol, None, None, None
-        self.redraw = time.monotonic() + 15
+        self.redraw, self.seen = time.monotonic() + 15, set()
         self.sent, self.free, self.waiting = 0, 0.0, False  # when it will have dealt with what was sent
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
@@ -197,6 +197,7 @@ class Display:
 
     def show(self, lines, level, art={}):
         """Draws, or leaves it for later when it is still busy: the newest picture then goes, not a queue of old ones."""
+        self.seen.add(self.lines())
         self.waiting = time.monotonic() < self.free
         if self.waiting:
             return
@@ -213,6 +214,14 @@ class Display:
             data, self.taught = self.protocol.draw(self.shown, picture, self.taught)
             self.write(data)
             self.shown = picture
+
+    def lines(self):
+        """The handshake lines as they are now. Manuals of this family promise one that drops when its buffer fills up."""
+        try:
+            now = struct.unpack("I", fcntl.ioctl(self.fd, termios.TIOCMGET, struct.pack("I", 0)))[0]
+            return "".join(name for name, bit in (("C", termios.TIOCM_CTS), ("S", termios.TIOCM_DSR), ("D", termios.TIOCM_CAR)) if now & bit) or "-"
+        except OSError:
+            return "?"
 
     def queued(self):
         """Bytes the system still holds for it. More than a few hundred means the adapter is not keeping up."""
@@ -539,6 +548,7 @@ def main():
                 loud = max(map(abs, struct.unpack("<%dh" % (len(spectrum.data) // 2), spectrum.data[:len(spectrum.data) // 2 * 2])), default=0)
                 say(type="health", sent=[displays[p].sent if p in displays else -1 for p in order],
                     queued=[displays[p].queued() if p in displays else -1 for p in order],
+                    lines=[sorted(displays[p].seen) if p in displays else [] for p in order], pace=[displays[p].PACE if p in displays else 0 for p in order],
                     listening=spectrum.proc is not None, loudness=loud, quiet=round(now - spectrum.heard, 1) if spectrum.proc else None)
             status = [{"path": p, "ok": p in displays, "error": errors.get(p, "")} for p in order]
             if status != last_status:

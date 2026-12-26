@@ -60,7 +60,7 @@ Each has its own switch: volume, a new song, theme, screen recording (with a run
 
 ![Two of the animations](images/films.gif)
 
-After two minutes without a key or the mouse, and with no music, game, busy agent or reminder about to go off, the two displays become one window for little films: a cat that does something else on every visit (it jumps between them, chases a mouse or its own tail, naps, gets a fright), a tiling desktop having a busy minute, a ball, a terminal with opinions, fish and snow. Touch anything and they are gone. Watch one straight away from the panel's Settings, or give one a key in Hyprland with the command below.
+After two minutes without a key or the mouse, and with no music, game, busy agent or reminder about to go off, the two displays become one window for little films: a cat that does something else on every visit (it jumps between them, chases a mouse or its own tail, naps, gets a fright), a tiling desktop having a busy minute, a ball, a terminal with opinions, fish and snow. Touch anything and they are gone. Watch one straight away under **Try an animation** in the panel's Settings, or give one a key in Hyprland with the command below.
 
 **A picture of your own** can join them: any image, or a text file drawn with blocks. It is turned into dots, puts itself together and comes apart again. Simple shapes with few details work best; `python3 picture.py FILE --show` shows how it will look.
 

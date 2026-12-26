@@ -18,7 +18,12 @@ Found by trying things on two real ones: 20x2 characters of 5x7 dots, board mark
 
 ## Speed
 
-The line carries 960 bytes a second, and nothing tells you when the display falls behind: there is no handshake, and the USB adapter keeps a buffer of its own. Keep it busy and it answers late. `bridge.py` sends at most 480 bytes a second, only the characters that changed, and always the newest picture instead of a queue of old ones.
+The line carries 960 bytes a second, and nothing tells you when the display falls behind: there is no handshake, and the USB adapter keeps a buffer of its own. Keep it busy and it answers late. `bridge.py` sends at most what **Speed** in the panel says (640 bytes a second to begin with, never over 900), only the characters that changed, and always the newest picture instead of a queue of old ones.
+
+Manuals of its relatives say more is possible, none of it tried on these yet:
+
+- They run at 19200 baud too, chosen by a command and not by a switch. Which command is not agreed on: `02 05 42 32 03` in [one](https://manuals.plus/m/fbb4b754ff1a46ffe3d05f41202325586d9ce0ac7aeedc4ee760803b46d6ce25.pdf), `02 05 42 37 03` in [another](https://server.ics.gr/files/downloads/customer_displays/sunpos/VFD220%20Commands%20Manual.pdf), where that `32` means 2400. It may be kept in EEPROM, so be ready to look for the display at every speed afterwards.
+- A handshake line says "not ready" when 128 bytes or less are free in its buffer ([LD240 manual](https://server.ics.gr/files/downloads/customer_displays/ld240/VFD%20User%20Manual_V2.5.pdf)). Whether it reaches the USB adapter shows in `omarchy-shell corrreia.vfd status`, under `health`, `lines`: more than one value there means it moves.
 
 ## Your own characters
 
