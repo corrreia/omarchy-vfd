@@ -81,7 +81,7 @@
   "films": "Animações após",
   "films.try": "Experimentar uma animação", "films.open": "Escolher", "films.close": "Fechar",
   "films.hint": "Quando não estás e não se passa nada",
-  "film.stop": "Parar", "film.cat": "Gato", "film.desk": "Janelas", "film.ball": "Bola", "film.shell": "Terminal", "film.sea": "Mar", "film.snow": "Neve", "film.picture": "A tua",
+  "film.stop": "Parar", "film.cat": "Gato", "film.desk": "Janelas", "film.ball": "Bola", "film.shell": "Terminal", "film.sea": "Mar", "film.snow": "Neve", "film.matrix": "Matrix", "film.decrypt": "Decifrar", "film.beams": "Feixes", "film.waves": "Ondas", "film.picture": "A tua",
   "minutes": "%1 min",
   "never": "Nunca",
   "hooks": "Ligar aos hooks do Omarchy",

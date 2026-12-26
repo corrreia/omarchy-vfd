@@ -312,6 +312,73 @@ function shell(c, s) {
   if (t > done + 3) put(c, 0, 2, talk[1].slice(0, Math.floor((t - done - 3) * 2)))
 }
 
+// ---------------------------------------------------------------- effects from Omarchy's screensaver
+// After four of the effects it plays, which come from TerminalTextEffects by ChrisBuilds; written anew for four short lines.
+// What they bring in is the time, large on one display, and the date on the other. Half way they change places.
+var DIGIT = ["╭", "▔", "╮", "╰", "▂", "╯", "═"]   // what the large digits are made of, from Glyphs.js
+var RUNES = [["#####", "....#", "..#.#", "..##.", "..#..", ".#...", "#...."], ["..#..", "#####", "#...#", "....#", "...#.", "..#..", ".#..."]].map(function(rows) { return piece("matrix", rows) })
+SETS.matrix = SETS.matrix.concat(DIGIT)
+SETS.decrypt = SETS.matrix
+SETS.waves = DIGIT.concat("▆")
+SETS.beams = DIGIT.concat("▎")
+var CIPHER = "0123456789#$%&@?=+<>*" + RUNES.join("") + RUNES.join("")
+function cipher(x, y, t) { return CIPHER.charAt(Math.floor(chance(x * 7.7 + y * 131 + t * 17.3) * CIPHER.length)) }
+var TURN = LENGTH / 2, LEAVE = TURN - 22   // it is there until LEAVE
+// Calls paint(x, y, character of the text, moment, a seed) for every place; what it returns is shown.
+function effect(set, paint) {
+  return function(c, s, seed, words) {
+    var second = s >= TURN, t = s % TURN, text = stage(), blocks = second ? [words.small, words.big] : [words.big, words.small]
+    blocks.forEach(function(lines, k) { lines.forEach(function(line, r) { put(text, Math.floor((COLS - line.trim().length) / 2), k * 2 + r, line.trim()) }) })
+    // The two lines of a large digit must stay in step, spaces and all.
+    words.big.forEach(function(line, r) { for (var x = 0; x < COLS; x++) text[(second ? 2 : 0) + r][x] = line.charAt(x) || " " })
+    for (var y = 0; y < 4; y++) for (var x = 0; x < COLS; x++) c[y][x] = paint(x, y, text[y][x], t, seed * 3 + (second ? 50 : 0))
+    return sets(set)
+  }
+}
+// Rain in columns; out of it the text appears, and the rain takes it again.
+var matrix = effect("matrix", function(x, y, char, t, seed) {
+  var here = chance(x * 5 + y * 41 + seed), shown = t > 40 + here * 24 && t < LEAVE + here * 12
+  if (shown && char !== " ") return char
+  if (t > 58 && t < LEAVE - 6 || t > TURN - 3) return " "
+  var pace = 0.45 + chance(x + seed) * 0.6, round = 7 + Math.floor(chance(x + 60 + seed) * 7), tail = 2 + Math.floor(chance(x + 90 + seed) * 2)
+  var from = t < 60 ? 6 : LEAVE - 6, age = (t - from) * pace - chance(x * 3 + seed) * 12
+  if (age < 0) return " "
+  var behind = Math.floor(age % round) - y
+  return behind < 0 || behind > tail ? " " : behind === tail ? "∙" : cipher(x, y, Math.floor(age / round) + (chance(x + y * 9 + Math.floor(t / 3)) < 0.15 ? t : 0))
+})
+// Typed as nonsense, which then gives way to what it says, here and there.
+var decrypt = effect("decrypt", function(x, y, char, t, seed) {
+  if (char === " ") return " "
+  var here = chance(x * 5 + y * 41 + seed), typed = 7 + ((y % 2) * COLS + x) * 0.45, solved = 34 + here * 30, lost = LEAVE + here * 8, gone = LEAVE + 10 + chance(x + y * 29) * 8
+  if (t < typed || t > gone) return " "
+  if (t >= solved && t < lost) return char
+  return cipher(x, y, Math.floor(t + here * 2 >> 1))
+})
+// Beams run along the lines and down the columns, and leave the text where they have been.
+var beams = effect("beams", function(x, y, char, t, seed) {
+  var leaving = t >= LEAVE, from = leaving ? LEAVE : 8, shown = leaving
+  var start = from + chance(y + seed) * (leaving ? 5 : 22), speed = (leaving ? 1.8 : 0.8) + chance(y + 9 + seed) * 0.8, along = chance(y + 20 + seed) < 0.5 ? x : COLS - 1 - x
+  var ahead = Math.floor((t - start) * speed) - along
+  if (ahead >= 0 && ahead < 5 && t >= start) return ahead < 3 ? "▂" : "_"
+  if (ahead >= 5) shown = !leaving
+  if (!leaving) {
+    var column = 10 + chance(x * 3 + 70 + seed) * 34, down = Math.floor((t - column) * 0.9) - (chance(x + 33 + seed) < 0.5 ? y : 3 - y)
+    if (chance(x + 120 + seed) < 0.45) {
+      if (down === 0 || down === 1) return down ? "▎" : "▌"
+      if (down > 1) shown = true
+    }
+  }
+  return shown ? char : " "
+})
+// Waves roll over both displays, against each other, and the last one leaves the text behind.
+var HEIGHTS = ["_", "▂", "▄", "▆", "█", "▆", "▄", "▂", "_", " "]
+var waves = effect("waves", function(x, y, char, t) {
+  var along = y < 2 ? x : COLS - 1 - x, leaving = t >= LEAVE, at = Math.floor((t - (leaving ? LEAVE : 7)) * (leaving ? 2 : 1.25)) - along * 0.8 | 0
+  var last = HEIGHTS.length * (leaving ? 1 : 4)
+  if ((t - (leaving ? LEAVE : 7)) * (leaving ? 2 : 1.25) < along * 0.8) return leaving ? char : " "
+  return at >= last ? (leaving ? " " : char) : HEIGHTS[at % HEIGHTS.length]
+})
+
 // A picture of your own (rows of dots from picture.py) puts itself together character by character, and comes apart again.
 // A low one visits each display in turn; a tall one takes both, without counting the frame between them.
 function picture(c, s, dots, art) {
@@ -337,20 +404,21 @@ function picture(c, s, dots, art) {
   }
 }
 
-var FILMS = { cat: cat, desk: desk, ball: ball, shell: shell, sea: sea, snow: snow }
-var NAMES = ["cat", "desk", "ball", "shell", "sea", "snow"]
+var FILMS = { cat: cat, desk: desk, ball: ball, shell: shell, sea: sea, snow: snow, matrix: matrix, decrypt: decrypt, beams: beams, waves: waves }
+var NAMES = ["cat", "desk", "matrix", "ball", "beams", "shell", "decrypt", "sea", "waves", "snow"]
 
 // Moment n, in steps, of one film, or of all of them in a row when it has no name. Another seed gives another visit
-// from the cat. Returns { screens: [[line, line], [line, line]], art: { character: seven rows of dots },
+// from the cat. `words` is { big: [line, line], small: [line, line] }, the time and the date. Returns { screens: [[line, line], [line, line]], art: { character: seven rows of dots },
 // sets: [the characters the upper display should know, the lower one] }.
-function play(n, name, dots, seed) {
+function play(n, name, dots, seed, words) {
+  words = words || { big: ["", ""], small: ["", ""] }
   var c = stage(), art = {}, known, all = dots ? NAMES.concat("picture") : NAMES, turn = Math.floor(n / LENGTH), which = all.indexOf(name) >= 0 ? name : all[turn % all.length]
   if (which === "picture") picture(c, n % LENGTH, dots, art)
   else {
-    known = FILMS[which](c, n % LENGTH, (seed || 0) + turn)
+    known = FILMS[which](c, n % LENGTH, (seed || 0) + turn, words)
     // The stage stays empty for a moment: time to learn the shapes. One that needs none lets the next one learn ahead.
     if (known && which !== "cat" && n % LENGTH < 6) c = stage()
-    if (!known && !name) { var next = FILMS[all[(turn + 1) % all.length]]; known = next && next(stage(), 0, (seed || 0) + turn + 1) }
+    if (!known && !name) { var next = FILMS[all[(turn + 1) % all.length]]; known = next && next(stage(), 0, (seed || 0) + turn + 1, words) }
     if (known) art = ART
   }
   var lines = c.map(function(row) { return row.join("") })

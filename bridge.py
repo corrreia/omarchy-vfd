@@ -285,7 +285,7 @@ class Display:
             self.write(self.protocol.brightness(level))
             self.level = level
         picture = [layout(lines[row] if row < len(lines) else "", self.protocol.charset, art) for row in (0, 1)]
-        together = [columns(art[c]) for c in known if c in art]
+        together = [columns(art[c]) if c in art else GLYPHS[c] for c in known if c in art or c in GLYPHS]
         if picture != self.shown or self.memory.missing(together):
             before = self.memory.writes
             data = self.protocol.draw(self.shown, picture, self.memory, together)

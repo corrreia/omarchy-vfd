@@ -147,8 +147,8 @@ g=live({...music,game:true,gaming:true},300,"clock","auto",GA);A.deepEqual(Objec
 console.log("ok Vfd.js"); console.log(clock("16:04:32","quarta-feira",23,"dezembro").concat(bigclock("16:28",true),bigclock("03:47",true),bigclock("19:56",true),graph("CPU",[5,10,30,60,80,100,70,40,20,55]),media({title:"Teardrop",artist:"Massive Attack",playing:true,position:83,length:330},0),system({cpu:12,ram:43,temp:54,gpu:31}),agents(L,W,0,72e4),agents(L,W,16,72e4),needs({name:"atlas",asks:"Bash command: npm test"},"",0)).map(l=>"|"+l+"|").join("\n"))
 '''
 films = open(root + "/Scenes.js").read().replace(".pragma library", "") + r'''
-const A=require("assert"),all=[],visited=new Set();let odd=0;
-function run(name,dots,seed){const lit=[0,0];for(let n=0;n<LENGTH;n+=.5){const p=play(n,name,dots,seed);p.screens.forEach((d,k)=>{d.forEach(l=>{A.equal(l.length,20);for(const c of l)if(c>="\ue100"&&c<"\uf000")A(p.art[c],name+n)});if(d.join("").trim())lit[k]++});all.push(p)}A(lit[0]>8&&lit[1]>8,name+" uses both displays "+seed+" "+lit)}
+const WORDS={big:["  ▔█  ╭══ ■ ╭═╮ ══╮  ","  ▂█▂ ╰▂╯ ■ ╰▂╯ ▂▂╯  "].map(l=>l.slice(0,20)),small:["SÁBADO","26 DEZEMBRO"]};const A=require("assert"),all=[],visited=new Set();let odd=0;
+function run(name,dots,seed){const lit=[0,0];for(let n=0;n<LENGTH;n+=.5){const p=play(n,name,dots,seed,WORDS);p.screens.forEach((d,k)=>{d.forEach(l=>{A.equal(l.length,20);for(const c of l)if(c>="\ue100"&&c<"\uf000")A(p.art[c],name+n)});if(d.join("").trim())lit[k]++});all.push(p)}A(lit[0]>8&&lit[1]>8,name+" uses both displays "+seed+" "+lit)}
 for(const [name,dots] of NAMES.map(n=>[n]).concat([["picture",TALL],["picture",LOW]]))run(name,dots,0);
 for(let seed=1;seed<41;seed++)run("cat",null,seed);
 for(let seed=0;seed<400;seed++){const v=visit(seed);let end=0;for(const [from,to] of v){A(from===end&&to>from);end=to}if(end>LENGTH)odd++;visited.add(v.map(a=>a[1]).join())}A(visited.size>390&&odd===0,"visits "+visited.size+" "+odd);
@@ -179,19 +179,19 @@ if __name__ == "__main__":  # what each display is sent: little text, and shapes
             sizes.append(len(p.draw(shown, picture_, m))); shown = picture_
             assert f["art"] or m.writes == before
     # Whatever a film needs is there before it shows, and a display only learns while nothing on it moves.
-    cats, writes = [f for f in films if f.get("sets")], [0, 0]; assert len(cats) == 45 * 480
+    cats, writes = [f for f in films if f.get("sets")], [0, 0]; assert len(cats) == 49 * 480
     for n in (0, 1):
         m, shown, busy = bridge.Memory(), None, 0
         for k, f in enumerate(cats):
             picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][n]]; own = [c[1] for row in picture_ for c in row if c[0] == "own"]
             changed = [c for a, b in zip(shown or picture_, picture_) for c, d in zip(b, a) if c != d]
             assert not (busy > 0 and changed), ("moves while it learns", n, k % 480 / 2, k // 480)
-            before = m.writes; p.draw(shown, picture_, m, [bridge.columns(f["art"][c]) for c in f["sets"][n]]); shown = picture_; busy -= 1
+            before = m.writes; p.draw(shown, picture_, m, [bridge.columns(f["art"][c]) if c in f["art"] else bridge.GLYPHS[c] for c in f["sets"][n]]); shown = picture_; busy -= 1
             if m.writes > before: busy = 8 * bridge.Display.TEACHING * (m.writes - before)
             assert m.writes - before <= 9, (m.writes - before, k)
-            assert all(c in f["sets"][n] or c < "\ue100" for l in f["screens"][n] for c in l) or not 0 < k // 480 < 5, k   # the cat stands still in its old shapes meanwhile
+            assert all(c in f["sets"][n] or c < "\ue100" for l in f["screens"][n] for c in l) or not 0 < k // 480 < 9, k   # the cat stands still in its old shapes meanwhile
             assert len(f["sets"][n]) <= 9
-        writes[n] = round(m.writes / 45)
+        writes[n] = round(m.writes / 49)
     print("ok films with shapes, learnt in each:", writes)
     assert bridge.layout("\ue100", "ascii", {"\ue100": ["#####"] * 7})[0] == (None, 0x23); print("ok films", round(sum(sizes) / (len(films) / 8)), "bytes/s")
 print(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)

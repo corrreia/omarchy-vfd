@@ -80,7 +80,7 @@
   "films": "Animations after",
   "films.try": "Try an animation", "films.open": "Choose", "films.close": "Close",
   "films.hint": "When you are away and nothing is going on",
-  "film.stop": "Stop", "film.cat": "Cat", "film.desk": "Windows", "film.ball": "Ball", "film.shell": "Terminal", "film.sea": "Sea", "film.snow": "Snow", "film.picture": "Yours",
+  "film.stop": "Stop", "film.cat": "Cat", "film.desk": "Windows", "film.ball": "Ball", "film.shell": "Terminal", "film.sea": "Sea", "film.snow": "Snow", "film.matrix": "Matrix", "film.decrypt": "Decrypt", "film.beams": "Beams", "film.waves": "Waves", "film.picture": "Yours",
   "minutes": "%1 min",
   "never": "Never",
   "hooks": "Connect to Omarchy's hooks",
