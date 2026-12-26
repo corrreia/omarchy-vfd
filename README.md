@@ -67,7 +67,7 @@ After two minutes without a key or the mouse, and with no music, game, busy agen
 
     omarchy bar set corrreia.vfd picture ~/Pictures/mine.png
 
-They are written in `Scenes.js`. What moves is made of characters the displays have built in, since they can only take in about nine new shapes a second.
+They are written in `Scenes.js`. A display holds nine shapes of our own at a time and is slow to learn them, so the cat is built from nine pieces, learnt once when it comes in; the rest uses characters the displays have built in.
 
 Locked session: only a dim clock. Idle for 10 minutes: blank, which also spares the phosphor.
 

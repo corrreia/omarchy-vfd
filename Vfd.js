@@ -41,7 +41,7 @@ function bar(part, width) {
   var dots = Math.max(0, Math.min(width * 5, Math.round(width * 5 * part))), out = ""
   for (var i = 0; i < width; i++) {
     var here = dots - 5 * i
-    out += here >= 5 ? "█" : here > 0 ? "▏▎▍▊"[here - 1] : "─"
+    out += here >= 5 ? "█" : here > 0 ? "▎▎▌▊"[here - 1] : "─"
   }
   return out
 }
@@ -52,7 +52,7 @@ function wave(part, width, seed) {
   for (var i = 0; i < width; i++) {
     hash = (hash * 137 + 911) % 1000003
     var here = Math.min(3, done - 3 * i)
-    out += here > 0 ? String.fromCharCode(0xE000 + (hash >> 4) % 8 * 3 + here) : "\ue000"
+    out += here > 0 ? (here < 3 ? "\ue001\ue002"[here - 1] : "\ue003\ue006\ue009\ue012"[(hash >> 4) % 4]) : "\ue000"
   }
   return out
 }
@@ -61,7 +61,7 @@ function line(part, width) {
   for (var i = 0; i < width; i++) out += i < at ? "━" : i === at ? "●" : "\ue000"
   return out
 }
-var LEVELS = " ▁▂▃▄▅▆█"
+var LEVELS = " ▁▂▂▄▆▆█"
 function level(part) { return LEVELS[Math.max(1, Math.min(7, Math.ceil((Number(part) || 0) * 7)))] }
 // Digits three characters wide and both lines tall, from the rounded pieces in Glyphs.js.
 var DIGITS = { "0": ["╭▔╮", "╰▂╯"], "1": ["▔█ ", "▂█▂"], "2": ["══╮", "╰▂▂"], "3": ["══╮", "▂▂╯"], "4": ["╰▂█", "  █"],

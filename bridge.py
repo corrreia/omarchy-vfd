@@ -48,11 +48,20 @@ def load_glyphs():
         return {}
 
 
+def load_sets():
+    """The ones that are taught together, as column bytes."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Glyphs.js"), encoding="utf-8") as f:
+            sets = json.loads(f.read().split("var SETS =", 1)[1].split("var GLYPHS", 1)[0])
+        return [[GLYPHS[c] for c in group][:Memory.SIZE - 1] for group in sets]
+    except (OSError, ValueError, IndexError, KeyError):
+        return []
+
+
 # The bit that lights the top dot of a column. Seen upright on the displays.
 TOP_DOT = 64
 UNDERSCORE = bytes([TOP_DOT >> 6 if TOP_DOT > 1 else 64]) * 5
 GLYPHS = load_glyphs()
-SLOT = 0x2E  # the code ours borrow, one at a time; a full stop, should one ever get lost
 
 
 def cell(char, tables):
@@ -64,7 +73,7 @@ def cell(char, tables):
     if tables and char == "▁":
         return None, 0x5F  # the built-in underscore is that same bottom row, and needs no teaching
     if tables and char in GLYPHS:
-        return "own", char
+        return "own", GLYPHS[char]
     for number, name in tables:
         try:
             return number, char.encode(name)[0]
@@ -74,7 +83,7 @@ def cell(char, tables):
 
 
 def layout(text, charset, art={}):
-    """Exactly COLS cells of (table, byte), or ("own", character or columns) for one of ours."""
+    """Exactly COLS cells of (table, byte), or ("own", five column bytes) for one of ours."""
     tables = [] if charset == "ascii" else TABLES
     cells = []
     for char in unicodedata.normalize("NFC", str(text)):
@@ -96,6 +105,44 @@ def layout(text, charset, art={}):
     return (cells + [(None, 0x20)] * COLS)[:COLS]
 
 
+class Memory:
+    """The nine places a display has for characters of ours. Each command fills them from the first on, and more than nine
+    are refused. Every write goes to memory that wears out and takes a tenth of a second, so what is there is used again.
+
+    The first place is for one that comes by on its own; the sets in Glyphs.js go after it, and stay."""
+    SIZE, FIRST = 9, 0x27  # the codes they borrow: ' ( ) * + , - . /
+
+    def __init__(self):
+        self.places, self.writes = [], 0
+
+    def code(self, shape):
+        return self.FIRST + self.places.index(shape)
+
+    def missing(self, shapes):
+        return [s for s in shapes if s not in self.places]
+
+    def learn(self, shapes):
+        shapes = shapes[:self.SIZE]
+        self.places[:len(shapes)] = shapes
+        self.writes += len(shapes)
+        # ESC & 1 from to, a column count once (undocumented for this family, but needed), then the columns of them all.
+        return b"\x1b&\x01" + bytes([self.FIRST, self.FIRST + len(shapes) - 1, 5]) + b"".join(shapes)
+
+    def prepare(self, shapes, together=()):
+        """Bytes that teach what these need, in one go: the whole set a film brings, or the set they belong to."""
+        if self.missing(together):
+            return self.learn(list(together))
+        new = self.missing(shapes)
+        group = max(SETS, key=lambda g: sum(s in g for s in new), default=[])  # the one that serves the most of them
+        if not any(s in group for s in new):
+            return self.learn(new) if new else b""
+        alone = [s for s in new if s not in group][:1] or self.places[:1] or [bytes(5)]
+        return self.learn(alone + group)
+
+
+SETS = load_sets()
+
+
 class Protocol:
     def __init__(self, name, charset):
         self.cd = name == "cd5220"
@@ -112,14 +159,12 @@ class Protocol:
     def brightness(self, level):
         return (b"\x1b*" if self.cd else b"\x1fX") + bytes([max(1, min(4, int(level)))])
 
-    def draw(self, before, after, taught):
-        """Bytes that turn one picture (two rows of cells, or None) into another, and the character left taught.
-
-        A display remembers a single character of ours at a time, but what is on the glass keeps its shape.
-        So each one is taught, drawn everywhere it goes, and then makes room for the next."""
+    def draw(self, before, after, memory, together=()):
+        """Bytes that turn one picture (two rows of cells, or None) into another. What is on the glass keeps its shape, so a
+        picture may use more of our own than fit in the memory; `together` are up to nine that a film is about to use."""
         if self.cd:
             return b"".join(b"\x1bQ" + b"AB"[row:row + 1] + bytes(c for _, c in after[row]) + b"\r"
-                            for row in (0, 1) if not before or before[row] != after[row]), None
+                            for row in (0, 1) if not before or before[row] != after[row])
         def plain(row, x):
             return after[row][x][0] in (None, TABLES[0][0])
 
@@ -130,6 +175,10 @@ class Protocol:
                 changed += [(row, z) for z in range(x + 1, y)]
         changed.sort()
         out, table, last, own = bytearray(), TABLES[0][0], None, {}
+        for row, x in changed:
+            if after[row][x][0] == "own":
+                own.setdefault(after[row][x][1], []).append((row, x))
+        out += memory.prepare(list(own), together)  # before anything is drawn, so that it then shows all at once
 
         def move(row, x):
             nonlocal last
@@ -140,7 +189,6 @@ class Protocol:
         for row, x in changed:
             number, value = after[row][x]
             if number == "own":
-                own.setdefault(value, []).append((row, x))
                 continue
             move(row, x)
             if number not in (None, table):
@@ -149,18 +197,19 @@ class Protocol:
             out.append(value)
         if table != TABLES[0][0]:
             out += b"\x1bt" + bytes([TABLES[0][0]])
-        if own:
+        left = list(own)
+        while left:  # once round, unless a picture has more shapes than there are places
+            new = memory.missing(left)
+            if len(new) == len(left):
+                out += memory.learn(new)
             out += b"\x1b%\x01"
-            for char in sorted(own, key=lambda c: c != taught):  # the one it still knows goes first
-                if char != taught:
-                    # ESC & 1 from to, a column count (undocumented for this family, but needed), the columns.
-                    out += b"\x1b&\x01" + bytes([SLOT, SLOT, 5]) + (char if isinstance(char, bytes) else GLYPHS[char])
-                    taught = char
-                for row, x in own[char]:
+            for shape in [s for s in left if s in memory.places]:
+                for row, x in own[shape]:
                     move(row, x)
-                    out.append(SLOT)
+                    out.append(memory.code(shape))
+                left.remove(shape)
             out += b"\x1b%\x00"
-        return bytes(out), taught
+        return bytes(out)
 
 
 class Display:
@@ -170,8 +219,8 @@ class Display:
     TEACHING = 0.115  # seconds one character of ours keeps it busy: it goes to permanent memory
 
     def __init__(self, path, protocol, speed):
-        self.path, self.protocol, self.shown, self.level, self.taught = path, protocol, None, None, None
-        self.redraw, self.reteach, self.seen = time.monotonic() + 15, time.monotonic() + 600, set()
+        self.path, self.protocol, self.shown, self.level, self.memory = path, protocol, None, None, Memory()
+        self.redraw, self.reteach, self.seen = time.monotonic() + 15, time.monotonic() + 3600, set()
         self.sent, self.free, self.waiting = 0, 0.0, False  # when it will have dealt with what was sent
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
@@ -187,8 +236,8 @@ class Display:
             os.close(self.fd)
             raise
 
-    def write(self, data):
-        self.free = max(self.free, time.monotonic()) + len(data) / self.PACE + data.count(b"\x1b&") * self.TEACHING
+    def write(self, data, taught=0):
+        self.free = max(self.free, time.monotonic()) + len(data) / self.PACE + taught * self.TEACHING
         self.sent += len(data)
         deadline = time.monotonic() + 0.2  # at this pace there is always room, unless something is wrong
         while data:
@@ -208,7 +257,7 @@ class Display:
             self.redraw = time.monotonic() + 15
             self.level = None
             if time.monotonic() >= self.reteach:
-                self.reteach, self.shown, self.taught = time.monotonic() + 600, None, None
+                self.reteach, self.shown, self.memory = time.monotonic() + 3600, None, Memory()
             elif self.shown:  # ours stay as they are: each is a write to memory that wears out
                 self.shown = [[c if c[0] == "own" else None for c in row] for row in self.shown]
             self.write(self.protocol.modes())
@@ -217,8 +266,9 @@ class Display:
             self.level = level
         picture = [layout(lines[row] if row < len(lines) else "", self.protocol.charset, art) for row in (0, 1)]
         if picture != self.shown:
-            data, self.taught = self.protocol.draw(self.shown, picture, self.taught)
-            self.write(data)
+            before = self.memory.writes
+            data = self.protocol.draw(self.shown, picture, self.memory, [columns(rows) for rows in art.values()] if len(art) <= Memory.SIZE else ())
+            self.write(data, self.memory.writes - before)
             self.shown = picture
 
     def lines(self):
@@ -350,7 +400,7 @@ class Spectrum:
 
 
 TURNS = {n: [cmath.exp(-2j * math.pi * k / n) for k in range(n // 2)] for n in (2 ** i for i in range(1, 10))}
-LEVELS = " ▁▁▄▄▆▆█"  # only one of these needs teaching, and just once, which keeps the frames small
+LEVELS = " ▁▁▄▄▆▆█"
 
 
 class Agents:

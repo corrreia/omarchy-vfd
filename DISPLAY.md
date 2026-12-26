@@ -27,18 +27,21 @@ Manuals of its relatives say more is possible, none of it tried on these yet:
 
 ## Your own characters
 
-    1B 26 01 n n 05 c1 c2 c3 c4 c5     teach the character with code n
+    1B 26 01 n m 05 c1..c5 c1..c5 ...  teach the characters with codes n to m, nine at most
     1B 25 01                           use your own characters
     1B 25 00                           back to the built-in ones
 
 - **Each one is a write to memory that wears out.** One taught before the USB cable was pulled was still there afterwards, without teaching it again.
 - **It takes about 110 ms**, whatever the speed of the line. Sent 20 a second, a display had done 9 seconds' worth after 20 seconds. The rest waits in a long queue, so nothing is lost, only late.
-- Where it is kept is not certain. The big ISSI chip is ordinary RAM (IS61C256AL, 32 KB) and forgets without power. That leaves the controller's own flash, or the little eight-legged chip beside it (U44), whose markings the photo does not show. The time taken speaks for a small EEPROM: ten bytes at some ten milliseconds each. Those usually last hundreds of thousands of writes or more. The controller's flash would not: for its successor, the SM5964A, the [data sheet](https://dtsheet.com/doc/1346215/issfd-m020_f_sm5964a..) gives 10,000.
-- So `bridge.py` waits for each one to be learnt, uses built-in characters for whatever moves, and leaves the ones on the glass alone when it redraws the rest. Should they stop working one day, take the characters out of `Glyphs.js`.
+- They are kept in EEPROM. A [firmware patch for the HP version of the LD220](https://github.com/honehonekun/hp-ld220-firmware-patch) says so, and its code goes through nine records. That is a relative of this display, not the same firmware, but it takes the same command. An EEPROM usually lasts hundreds of thousands of writes or more. The big ISSI chip (IS61C256AL) is ordinary RAM.
+- So `bridge.py` keeps track of what is in the nine places. What belongs together (the big clock, the music, the everyday pieces, a film) is taught in one go, before it shows, and stays until something else needs the room. Should they stop working one day, take the characters out of `Glyphs.js`.
 - The `05`, a column count, is needed. The manuals for this family leave it out.
 - c1 to c5 are the columns, left to right. Bit 6 is the top dot, bit 0 the bottom one.
-- Only one character is remembered. Teaching another forgets the last, whatever its code. What is already on the glass keeps its shape.
+- **There are nine places**, and that is by design: the maker, Labau, lists "Download characters: 9 characters" in the [LD220 data sheet](https://labau.com.tw/wp-content/uploads/2020/product/LD220/LD220_getfile.pdf), though the manuals allow codes 32 to 126. They are filled from the first on by each command. One taught by itself always lands in the first place, so it looks as if only one is remembered. To keep a set, teach it with one command: codes n to m, a single `05`, then five bytes for each. Ten or more are refused, and the bytes come out as text.
+- The other places keep what they had. Should two places hold the same code, the first one counts.
+- Tried for more, without luck: 0, 2 or 10 instead of the `01`, and `1F 26` instead of `1B 26`, are refused. Codes from `C1` up take up places but never show. Another character table (`1B 74`) or country (`1B 52`) shares the same nine.
+- What is already on the glass keeps its shape, so a picture may use more than nine.
 
 ## Did not work
 
-The triangles under the characters (`1F 23`) and the point, comma and semicolon commands (`1F 2E`, `1F 2C`, `1F 3B`).
+The triangles under the characters (`1F 23`) and the point, comma and semicolon commands (`1F 2E`, `1F 2C`, `1F 3B`). On the HP version the firmware knows these commands but keeps the lights off, as the patch above explains; probably the same here.

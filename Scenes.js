@@ -1,8 +1,8 @@
 .pragma library
 // Little films for when nothing is going on. Both displays are one stage of four lines, the upper two on one and the
 // lower two on the other. Four steps a second, and a film can be asked for any moment in between.
-// What moves is made of characters the displays have built in: they take in only nine new shapes a second, and each is a
-// write to memory that wears out. A picture stands still, so it may use shapes of its own.
+// A display has room for nine shapes of our own at a time, takes a tenth of a second to learn one, and wears a little each
+// time. So a film uses built-in characters and one set of up to nine, learnt when it begins.
 var COLS = 20, WIDTH = 119
 var LENGTH = 240   // steps in a film: a minute
 
@@ -17,11 +17,29 @@ function put(c, x, y, text) {
 function chance(n) { var v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v) }
 
 // ---------------------------------------------------------------- the cat makes up its mind as it goes
-// A seed gives one whole visit, and the next seed another. It is nine wide with its tail and two lines tall.
-function drawCat(c, x, y, left, face, body, tail) {
-  var ears = "/\\_/\\"
-  put(c, left ? x : x + 4, y, ears)
-  put(c, x, y + 1, left ? "(" + face + ")" + body + tail : tail + body + "(" + face + ")")
+// A seed gives one whole visit, and the next seed another. It is three characters wide and two lines tall, put together
+// from pieces that look the same from either side, so that one set serves it both ways.
+var CAT = {
+  "\ue100": ["#...#", "##.##", "#####", "#.#.#", "#####", "##.##", ".###."],   // its face
+  "\ue101": ["#...#", "##.##", "#####", "#####", "#...#", "#####", ".###."],   // eyes shut
+  "\ue102": ["#...#", "##.##", "#.#.#", "#.#.#", "#####", "#...#", ".###."],   // wide awake
+  "\ue103": ["#####", "#####", "#####", "#####", ".#.#.", ".#.#.", ".#.#."],   // legs apart
+  "\ue104": ["#####", "#####", "#####", "#####", "..##.", "..##.", "..##."],   // legs together
+  "\ue105": [".###.", "#####", "#####", "#####", "#####", "#####", "##.##"],   // sitting
+  "\ue106": [".....", ".....", ".###.", "#####", "#####", "#####", "#####"],   // curled up
+  "\ue107": [".....", ".....", "...##", ".####", "#####", "#####", ".#.#."],   // a mouse running right
+  "\ue108": [".....", ".....", "##...", "####.", "#####", "#####", ".#.#."]    // and left
+}
+var FACE = "\ue100", SHUT = "\ue101", WIDE = "\ue102", APART = "\ue103", CLOSE = "\ue104", SITTING = "\ue105", CURLED = "\ue106"
+function drawCat(c, x, y, left, pose, face, step) {
+  if (pose === "sleep") return put(c, x, y + 1, left ? face + "▄" + CURLED : CURLED + "▄" + face)
+  if (pose === "sit") {
+    put(c, x + 1, y, face)
+    return put(c, x, y + 1, left ? " " + SITTING + (step ? "~" : "_") : (step ? "~" : "_") + SITTING)
+  }
+  var tail = step ? "(" : ")"
+  put(c, x, y, left ? face + " " + tail : tail + " " + face)
+  put(c, x, y + 1, (step ? APART : CLOSE) + "▀" + (step ? CLOSE : APART))
 }
 var visits = {}
 function visit(seed) {
@@ -33,7 +51,7 @@ function visit(seed) {
     var from = x, line = y, back = to < from, steps = Math.max(1, Math.ceil(Math.abs(to - from) / speed))
     add(steps, function(c, t) {
       var gone = Math.min(Math.abs(to - from), Math.floor(t * speed))
-      drawCat(c, from + (back ? -gone : gone), line, back, "o.o", gone % 2 ? "=-" : "-=", gone % 4 < 2 ? "~" : "-")
+      drawCat(c, from + (back ? -gone : gone), line, back, "walk", FACE, gone % 2)
     })
     x = to
     left = back
@@ -41,62 +59,62 @@ function visit(seed) {
   function sit(steps, face, extra) {
     var here = x, line = y, side = left
     add(steps, function(c, t) {
-      drawCat(c, here, line, side, face || (t % 10 < 1.5 ? "-.-" : "o.o"), "__", t % 6 < 3 ? "/" : "_")
+      drawCat(c, here, line, side, face === SHUT ? "sleep" : "sit", face || (t % 10 < 1.5 ? SHUT : FACE), t % 6 < 3)
       if (extra) extra(c, t, here, line)
     })
   }
   // From one display to the other, past the gap between them.
   function jump() {
-    if (x > 9) left = true
-    else if (x < 3) left = false
+    if (x > 11) left = true
+    else if (x < 6) left = false
     var from = x, start = y, end = y ? 0 : 2, side = left
-    sit(3, "o_o")
-    add(5, function(c, t) { drawCat(c, from + (side ? -1 : 1) * Math.round(t), Math.round(start + (end - start) * Math.min(1, t / 4)), side, "O.O", "==", "~") })
+    sit(3, WIDE)
+    add(5, function(c, t) { drawCat(c, from + (side ? -1 : 1) * Math.round(t), Math.round(start + (end - start) * Math.min(1, t / 4)), side, "walk", WIDE, 1) })
     x += side ? -5 : 5
     y = end
     jumps++
   }
-  function mouse(c, x, line, left) { put(c, x, line + 1, left ? "<:3~" : "~8:>") }
+  function mouse(c, x, line, left) { put(c, x, line + 1, left ? "\ue108~" : "~\ue107") }
   var tricks = {
-    stroll: function() { var to = Math.floor(any() * 12); go(Math.abs(to - x) < 4 ? (x > 5 ? x - 5 : x + 5) : to, any() < 0.3 ? 1.5 : 0.75) },
+    stroll: function() { var to = Math.floor(any() * 18); go(Math.abs(to - x) < 5 ? (x > 8 ? x - 7 : x + 7) : to, any() < 0.3 ? 2 : 1) },
     look: function() { sit(6 + any() * 6); left = !left; sit(5); left = !left; sit(5) },
     jump: jump,
     // Round and round after its own tail, then too dizzy to stand.
     tail: function() {
       var here = x, line = y, turns = 14 + 2 * Math.floor(any() * 4)
-      add(turns, function(c, t) { drawCat(c, here, line, Math.floor(t) % 2 === 1, "o.o", "==", "~") })
-      sit(10, "@.@", function(c, t, x, line) { put(c, left ? x + 6 : x + 1, line, Math.floor(t) % 2 ? "* ." : ". *") })
+      add(turns, function(c, t) { drawCat(c, here, line, Math.floor(t) % 2 === 1, "walk", FACE, Math.floor(t / 2) % 2) })
+      sit(10, WIDE, function(c, t, x, line) { put(c, x, line, Math.floor(t) % 2 ? "* ∙" : "∙ *") })
     },
     fright: function() {
       sit(6)
-      sit(5, "O.O", function(c, t, x, line) { put(c, left ? x + 6 : x + 2, line, "!!") })
-      go(left ? Math.min(11, x + 8) : Math.max(0, x - 8), 2)
+      sit(5, WIDE, function(c, t, x, line) { put(c, x + 2, line, "!") })
+      go(left ? Math.min(17, x + 11) : Math.max(0, x - 11), 3)
     },
     // The mouse gets away, and then strolls by on the other display.
     hunt: function() {
       hunted = true
-      var way = x < 6, line = y, other = y ? 0 : 2, from = x, end = way ? 11 : 0
+      var way = x < 9, line = y, other = y ? 0 : 2, from = x, end = way ? 17 : 0
       left = !way
       sit(4)
-      go(end, 1)
+      go(end, 1.5)
       var paint = acts[acts.length - 1][2]
-      acts[acts.length - 1][2] = function(c, t) { paint(c, t); mouse(c, way ? from + 10 + Math.floor(t * 1.3) : from - 5 - Math.floor(t * 1.3), line, !way) }
-      sit(9, "o.O", function(c, t, x, line) { put(c, way ? x + 2 : x + 6, line, "?") })
+      acts[acts.length - 1][2] = function(c, t) { paint(c, t); mouse(c, way ? from + 4 + Math.floor(t * 1.7) : from - 3 - Math.floor(t * 1.7), line, !way) }
+      sit(9, WIDE, function(c, t, x, line) { put(c, way ? x : x + 2, line, "?") })
       left = !left
-      sit(28, "-_-", function(c, t) { mouse(c, way ? COLS - Math.floor(t) : Math.floor(t) - 5, other, way) })
+      sit(26, "", function(c, t) { mouse(c, way ? COLS - Math.floor(t) : Math.floor(t) - 2, other, way) })
     },
     // Out at one side, in at the other, on the other display.
     portal: function() {
-      var out = x > 5
-      go(out ? COLS : -9, 1)
+      var out = x > 8
+      go(out ? COLS : -3, 1.5)
       y = y ? 0 : 2
-      x = out ? -9 : COLS
-      go(out ? 1 + Math.floor(any() * 5) : 10 - Math.floor(any() * 5), 0.75)
+      x = out ? -3 : COLS
+      go(out ? 2 + Math.floor(any() * 7) : 15 - Math.floor(any() * 7), 1)
     },
     nap: function() {
       napped = true
-      sit(44 + Math.floor(any() * 24), "u.u", function(c, t, x, line) {
-        var where = left ? x + 6 : x + 2
+      sit(44 + Math.floor(any() * 24), SHUT, function(c, t, x, line) {
+        var where = left ? x + 1 : x
         if (t > 6) put(c, where, line, ["z", "zZ", "zZz", " Zz"][Math.floor(t / 3) % 4])
         if (line && t > 12) put(c, where + 1 + Math.floor(t / 3) % 3, 1 - Math.floor(t / 6) % 2, "z")   // up through the gap
       })
@@ -105,8 +123,8 @@ function visit(seed) {
   }
   y = any() < 0.5 ? 0 : 2
   left = any() < 0.5
-  x = left ? COLS : -9
-  go(left ? 11 - Math.floor(any() * 6) : Math.floor(any() * 6), 0.75)
+  x = left ? COLS : -3
+  go(left ? 15 - Math.floor(any() * 8) : 2 + Math.floor(any() * 8), 1)
   while (at < LENGTH - 44) {
     var room = LENGTH - 32 - at, bag = ["stroll", "stroll", "jump", "jump", "look", "tail", "fright"]
     if (room > 80 && !napped) bag.push("nap")
@@ -116,7 +134,7 @@ function visit(seed) {
     if (trick !== last) tricks[last = trick]()
   }
   if (at < LENGTH - 32) sit(LENGTH - 28 - at)
-  go(x < 6 ? -9 : COLS, 0.75)
+  go(x < 9 ? -3 : COLS, 1)
   visits = {}
   return visits[seed] = acts
 }
@@ -247,7 +265,10 @@ var NAMES = ["cat", "desk", "ball", "shell", "sea", "snow"]
 function play(n, name, dots, seed) {
   var c = stage(), art = {}, all = dots ? NAMES.concat("picture") : NAMES, which = all.indexOf(name) >= 0 ? name : all[Math.floor(n / LENGTH) % all.length]
   if (which === "picture") picture(c, n % LENGTH, dots, art)
-  else FILMS[which](c, n % LENGTH, (seed || 0) + Math.floor(n / LENGTH))
+  else {
+    if (which === "cat") art = CAT
+    FILMS[which](c, n % LENGTH, (seed || 0) + Math.floor(n / LENGTH))
+  }
   var lines = c.map(function(row) { return row.join("") })
   return { screens: [[lines[0], lines[1]], [lines[2], lines[3]]], art: art }
 }

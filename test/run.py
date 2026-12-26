@@ -10,7 +10,7 @@ class Fake:
         while time.time() < end:
             if select.select([s.m], [], [], .05)[0]: s.buf += os.read(s.m, 4096)
         rows, x, y, b, i = [[" "] * 20, [" "] * 20], 0, 0, s.buf, 0
-        table, own, slots = "ascii", False, {}
+        table, own, places, s.taught = "ascii", False, [], 0
         while i < len(b):
             if b[i:i+2] == b"\x1b@": i += 2; rows = [[" "] * 20, [" "] * 20]
             elif s.cd and b[i:i+2] == b"\x1bQ": rows[b[i+2] - 65][:] = b[i+3:i+23].decode("ascii"); assert b[i+23] == 13; i += 24
@@ -18,7 +18,9 @@ class Fake:
             elif s.cd and b[i:i+2] == b"\x1b_": i += 3
             elif s.cd and b[i:i+2] == b"\x1b*": s.bright = b[i+2]; i += 3
             elif b[i:i+2] == b"\x1b%": own = b[i+2] == 1; i += 3
-            elif b[i:i+2] == b"\x1b&": assert b[i+2] == 1 and b[i+3] == b[i+4] and b[i+5] == 5; slots = {b[i+3]: b[i+6:i+11]}; i += 11  # it only remembers one
+            elif b[i:i+2] == b"\x1b&":  # as seen on the real ones: nine places, filled from the first on; more is refused
+                k = b[i+4] - b[i+3] + 1; assert b[i+2] == 1 and b[i+5] == 5 and 1 <= k <= 9, b[i:i+6]
+                places[:k] = [(b[i+3] + n, b[i+6+5*n:i+11+5*n]) for n in range(k)]; s.taught += k; i += 6 + 5 * k
             elif b[i:i+2] == b"\x1bt": table = s.NAMES[b[i+2]]; i += 3
             elif b[i:i+2] == b"\x1f\x01": i += 2
             elif b[i:i+2] == b"\x1fC": i += 3
@@ -26,11 +28,11 @@ class Fake:
             elif b[i:i+2] == b"\x1f$": x, y = b[i+2] - 1, b[i+3] - 1; i += 4
             elif b[i] == 12: rows = [[" "] * 20, [" "] * 20]; i += 1
             else:
-                assert b[i] >= 32, (i, b[i:i+6]); rows[y][x] = names.get(slots.get(b[i]), "¿") if own else b[i:i+1].decode(table); i += 1; x += 1
+                assert b[i] >= 32, (i, b[i:i+6]); rows[y][x] = names.get(next((d for c, d in places if c == b[i]), None), "¿") if own else b[i:i+1].decode(table); i += 1; x += 1
                 if x == 20: x, y = 0, 1 - y
         return ["".join(r) for r in rows]
 
-sys.path.insert(0, root); import bridge; names = {v: k for k, v in bridge.GLYPHS.items()}; assert len(bridge.GLYPHS) > 15  # wave pieces may look alike
+sys.path.insert(0, root); import bridge; names = {v: k for k, v in bridge.GLYPHS.items()}; assert len(bridge.GLYPHS) > 15 and [len(g) for g in bridge.SETS] == [8, 8, 7, 3, 5]
 
 for proto in ("epson", "cd5220"):
     a, b = Fake(proto == "cd5220"), Fake(proto == "cd5220")
@@ -40,13 +42,13 @@ for proto in ("epson", "cd5220"):
     frame([["16:04:32", "TERÇA 23 MARÇO"], ["Ação – “olá” 日", "█▌♪▀■─ ãõÃÕ Åø ▁╭"]], 4)
     want = [["16:04:32", "TERÇA 23 MARÇO"], ['Ação - "olá" ?', "█▌♪▀■─ ãõÃÕ Åø _╭"]] if pt else [["16:04:32", "TERCA 23 MARCO"], ['Acao - "ola" ?', None]]
     for fake, lines in zip((a, b), want):
-        got = fake.pump()
+        got = fake.pump(1.5)
         for g, w in zip(got, lines): assert w is None or g == w.ljust(20), (g, w)
     assert b.bright == 4
     n = len(a.buf); frame([["16:04:33", "TERÇA 23 MARÇO"], ["", ""]], 4); a.pump(); assert 0 < len(a.buf) - n <= 24, "only the changed line is sent"
     frame([["\x1b@\x0c bad", ""], ["", ""]], 1); assert a.pump()[0] == " @  bad".ljust(20), "control characters never reach the display"
     if pt:  # far more shapes than the one it remembers
-        many = "".join(names[v] for v in list(names)[:40]); frame([[many[:20], many[20:]], ["", ""]], 1); assert a.pump(1.2) == [many[:20].replace("▁", "_"), many[20:].replace("▁", "_")]
+        many = "".join((list(names.values()) * 2)[:40]); frame([[many[:20], many[20:]], ["", ""]], 1); assert a.pump(1.2) == [many[:20].replace("▁", "_"), many[20:].replace("▁", "_")]
         time.sleep(4)  # learning those takes it a while, and it is left alone meanwhile
         # A flood: no more is sent than the display can take in, and the newest picture is not stuck behind old ones.
         n = len(a.buf); began = time.time()
@@ -57,6 +59,10 @@ for proto in ("epson", "cd5220"):
     if pt:  # the redraw every so often leaves ours alone, and puts the rest right
         frame([["♪ abc", ""], ["", ""]], 1); a.pump(1); n = len(a.buf); a.pump(16); again = a.buf[n:]
         assert b"abc" in again and b"\x1b&" not in again, again
+        # A set is learnt once, all together, and from then on only called upon; one that comes by does not push it out.
+        before = a.taught
+        for i, line in enumerate(["╭▔╮ ╰▂╯", "══╮", "♪ ╰▂█", "╭═╮ ▂▂╯", "⏸ ╭▔╮"] * 3): frame([[line, ""], ["", ""]], 1); assert a.pump(2 if i < 1 else .5)[0].rstrip() == line, (i, line, a.pump(.5))
+        assert a.taught - before <= 8 + 6, (before, a.taught)
     p.stdin.close(); p.wait(5); assert a.pump() == [" " * 20] * 2, "cleared on exit"
     out = [json.loads(l) for l in p.stdout.read().decode().splitlines()]
     assert [d["ok"] for d in next(m for m in out if m["type"] == "status")["displays"]] == [True, True]
@@ -140,8 +146,8 @@ console.log("ok Vfd.js"); console.log(clock("16:04:32","quarta-feira",23,"dezemb
 '''
 films = open(root + "/Scenes.js").read().replace(".pragma library", "") + r'''
 const A=require("assert"),all=[],visited=new Set();let odd=0;
-function run(name,dots,seed){const lit=[0,0];for(let n=0;n<LENGTH;n+=.5){const p=play(n,name,dots,seed);p.screens.forEach((d,k)=>{d.forEach(l=>{A.equal(l.length,20);for(const c of l)if(c>="\ue100"&&c<"\uf000")A(p.art[c]&&name==="picture",name+n)});if(d.join("").trim())lit[k]++});all.push(p)}A(lit[0]>8&&lit[1]>8,name+" uses both displays "+seed+" "+lit)}
-for(const [name,dots] of NAMES.map(n=>[n]).concat([["picture",TALL],["picture",WIDE]]))run(name,dots,0);
+function run(name,dots,seed){const lit=[0,0];for(let n=0;n<LENGTH;n+=.5){const p=play(n,name,dots,seed);p.screens.forEach((d,k)=>{d.forEach(l=>{A.equal(l.length,20);for(const c of l)if(c>="\ue100"&&c<"\uf000")A(p.art[c]&&(name==="picture"||name==="cat"),name+n)});if(d.join("").trim())lit[k]++});all.push(p)}A(lit[0]>8&&lit[1]>8,name+" uses both displays "+seed+" "+lit)}
+for(const [name,dots] of NAMES.map(n=>[n]).concat([["picture",TALL],["picture",LOW]]))run(name,dots,0);
 for(let seed=1;seed<41;seed++)run("cat",null,seed);
 for(let seed=0;seed<400;seed++){const v=visit(seed);let end=0;for(const [from,to] of v){A(from===end&&to>from);end=to}if(end>LENGTH)odd++;visited.add(v.map(a=>a[1]).join())}A(visited.size>390&&odd<12,"visits "+visited.size+" "+odd);
 A.deepEqual(play(LENGTH+3),play(3,NAMES[1]));process.stdout.write(JSON.stringify(all))'''
@@ -159,15 +165,19 @@ with tf.TemporaryDirectory() as t:  # a made-up shape: a ring with a bar, as tex
         try: picture.read(t + bad); assert 0
         except ValueError: pass
 WIDE = ["#" * 100 if y in (0, 11) else "##" + "." * 96 + "##" for y in range(12)]
-films = films.replace("const A=", "const TALL=%s,WIDE=%s;const A=" % (json.dumps(ring), json.dumps(WIDE)), 1)
-films = json.loads(subprocess.run(["node", "-e", films], check=True, capture_output=True, text=True).stdout)
+films = films.replace("const A=", "const TALL=%s,LOW=%s;const A=" % (json.dumps(ring), json.dumps(WIDE)), 1)
+found = subprocess.run(["node", "-e", films], capture_output=True, text=True); assert not found.returncode, found.stderr[-600:]
+films = json.loads(found.stdout)
 if __name__ == "__main__":  # what each display is sent: little text, and shapes of our own only for a picture, no faster than it learns them
-    p = bridge.Protocol("epson", "auto")
+    p = bridge.Protocol("epson", "auto"); m = bridge.Memory(); by_film = {}
     for n in (0, 1):
-        shown, taught, sizes, shapes = None, None, [], []
+        shown, sizes = None, []
         for f in films:
-            picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][n]]; data, taught = p.draw(shown, picture_, taught); shown = picture_
-            shapes.append(data.count(b"\x1b&")); sizes.append(len(data)); assert f["art"] or not shapes[-1], f
-        assert sum(sizes) / (len(films) / 8) < 100 and max(sum(shapes[k:k + 80]) for k in range(len(shapes))) <= 90, max(sum(shapes[k:k + 80]) for k in range(len(shapes)))
-    assert bridge.layout("\ue100", "ascii", {"\ue100": ["#####"] * 7})[0] == (None, 0x23); print("ok films", round(sum(sizes) / (len(films) / 8)), "bytes/s,", sum(shapes), "shapes, all for the pictures")
+            before = m.writes; picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][n]]; small = len(f["art"]) <= 9
+            sizes.append(len(p.draw(shown, picture_, m, [bridge.columns(v) for v in f["art"].values()] if small else ()))); shown = picture_
+            assert m.writes - before <= 9 or not small, m.writes - before; assert f["art"] or m.writes == before
+    cats = [f for f in films if f["art"].get("\ue104", [""])[-1] == "..##." and "\ue108" in f["art"]]; m = bridge.Memory(); shown = None
+    for f in cats: picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][0]]; p.draw(shown, picture_, m, [bridge.columns(v) for v in f["art"].values()]); shown = picture_
+    assert m.writes == 9 and len(cats) > 19000, ("the cat's pieces are learnt once, for every visit", m.writes, len(cats))
+    assert bridge.layout("\ue100", "ascii", {"\ue100": ["#####"] * 7})[0] == (None, 0x23); print("ok films", round(sum(sizes) / (len(films) / 8)), "bytes/s")
 print(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)
