@@ -305,7 +305,7 @@ Item {
     var next = name === "test" || films.indexOf(name) >= 0 ? name : films[(films.indexOf(lastFilm) + 1) % films.length]
     filmName = lastFilm = next
     filmFrom = Date.now()
-    filmSeed = Math.floor(Math.random() * 100000)
+    filmSeed = name === "test" ? 8 : Math.floor(Math.random() * 100000)
     filmUntil = filmFrom + Scenes.LENGTH * 250
     render()
   }
@@ -318,7 +318,10 @@ Item {
   function lab(order) {
     stopFilm()
     labPace = Number(order.pace) || 0
-    if (order.film) animate(String(order.film)); else render()
+    if (!order.film) { render(); return }
+    animate(String(order.film))
+    if (order.film === "test") filmSeed = Math.max(1, Math.min(8, Number(order.shapes) || 8))
+    filmUntil = Date.now() + Math.min(60, Number(order.seconds) || 15) * 1000
   }
   function stopFilm() { filming = false; filmUntil = 0; filmName = "" }
   // Nobody has touched anything for a while and there is nothing worth telling.
