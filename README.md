@@ -65,11 +65,11 @@ Each has its own switch: volume, a new song, theme, screen recording (with a run
 
 After two minutes without a key or the mouse, and with no music, game, busy agent or reminder about to go off, the two displays become one window for little films: a cat that does something else on every visit (it jumps between them, chases a mouse or its own tail, naps, gets a fright), a tiling desktop having a busy minute, a ball, a terminal with opinions, fish and snow. Touch anything and they are gone. Watch one straight away under **Try an animation** in the panel's Settings, or give one a key in Hyprland with the command below.
 
-**A picture of your own** can join them: any image, or a text file drawn with blocks. It is turned into blocks, eight tall, puts itself together and comes apart again; a wide one goes past. Only simple shapes survive that: `python3 picture.py FILE --show` shows how it will look.
+**A picture of your own** can join them: any image, or a text file drawn with blocks. It is turned into dots, puts itself together and comes apart again. Simple shapes with few details work best; `python3 picture.py FILE --show` shows how it will look.
 
     omarchy bar set corrreia.vfd picture ~/Pictures/mine.png
 
-They are written in `Scenes.js`, with nothing but characters the displays have built in.
+They are written in `Scenes.js`. What moves is made of characters the displays have built in, since they can only take in about nine new shapes a second.
 
 Locked session: only a dim clock. Idle for 10 minutes: blank, which also spares the phosphor.
 
@@ -79,7 +79,7 @@ Locked session: only a dim clock. Idle for 10 minutes: blank, which also spares 
 
 `watch.py` reads the files Omarchy keeps under `~/.local/state/omarchy`, its reminder timers, and `/proc`. It goes online only for the weather, while a display shows it or Auto may (`wttr.in`, and `geo.omarchy.org` when you set no place, like Omarchy's own panel), and for `omarchy-update-available`, every six hours.
 
-Everything on the glass is made of characters the displays have built in. `Glyphs.js` says which one stands for each icon. Teaching them characters of our own looked better, but each one is a write to memory that wears out: see [`DISPLAY.md`](DISPLAY.md).
+The icons and big digits are our own characters, drawn in `Glyphs.js`. Edit a row of dots there and save to see it change. Each one a display learns is a write to memory that wears out in the long run: see [`DISPLAY.md`](DISPLAY.md).
 
 ## The case
 

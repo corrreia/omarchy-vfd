@@ -2,7 +2,8 @@
 """Owns the serial side of the VFD plugin. Standard library only.
 
 stdin   one JSON object a line: {"screens": [["top","bottom"], ...], "brightness": 1-4}
-        where a screen may be "spectrum" instead, which is drawn here to keep up with the sound
+        where a screen may be "spectrum" instead, which is drawn here to keep up with the sound,
+        and "art" may hold characters for this picture only: {"character": [seven rows of "#" and "."]}
 stdout  one JSON object a line: {"type": "status", ...} {"type": "stats", ...} and {"type": "agents", ...}
 
 Only PL-2303 adapters (USB vendor 067b) are opened unless --devices names paths, so it
@@ -13,9 +14,8 @@ import argparse, cmath, errno, faulthandler, fcntl, glob, json, math, operator, 
 COLS, VENDOR = 20, "067b"
 SWAPS = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
          "\u2026": "...", "\u20ac": "EUR", "\u2022": "*", "\u00df": "ss", "\u00d8": "O", "\u00f8": "o",
-         # For displays without the tables below
-         "█": "#", "▄": "#", "▀": "#", "▌": "#", "■": "#", "▁": "_", "═": "=", "─": "-", "≡": "=", "∙": ".", "°": "o", "≈": "~",
-         "┌": "+", "┐": "+", "└": "+", "┘": "+", "»": ">", "║": "=", "√": "*", "Θ": "@", "Ω": "&", "∩": "n", "░": ":", "ƒ": "/"}
+         "█": "#", "━": "=", "●": "O", "─": "-", "\ue000": ".", "▄": "#", "▀": "#", "∙": ".", "°": "o",
+         "┌": "+", "┐": "+", "└": "+", "┘": "+", **{chr(0xE001 + i): "#" for i in range(24)}}
 
 
 talking = threading.Lock()
@@ -33,16 +33,26 @@ def say(**message):
 TABLES = [(0, "cp437"), (3, "cp860"), (2, "cp850"), (5, "cp865"), (4, "cp863")]
 
 
-def load_plain():
-    """{character: the built-in one that stands for it}, from the table the panel uses too."""
+def columns(rows):
+    """Seven rows of dots as five column bytes."""
+    return bytes(sum((TOP_DOT >> y if TOP_DOT > 1 else 1 << y) for y in range(7) if rows[y][x] == "#") for x in range(5))
+
+
+def load_glyphs():
+    """{character: five column bytes}, from the table the panel uses too."""
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Glyphs.js"), encoding="utf-8") as f:
-            return json.loads(f.read().split("var PLAIN =", 1)[1])
-    except (OSError, ValueError, IndexError):
+            art = json.loads(f.read().split("var GLYPHS =", 1)[1])
+        return {char: columns(rows) for char, rows in art.items()}
+    except (OSError, ValueError, IndexError, AttributeError, TypeError):
         return {}
 
 
-PLAIN = load_plain()
+# The bit that lights the top dot of a column. Seen upright on the displays.
+TOP_DOT = 64
+UNDERSCORE = bytes([TOP_DOT >> 6 if TOP_DOT > 1 else 64]) * 5
+GLYPHS = load_glyphs()
+SLOT = 0x2E  # the code ours borrow, one at a time; a full stop, should one ever get lost
 
 
 def cell(char, tables):
@@ -53,6 +63,8 @@ def cell(char, tables):
         return None, 0x20
     if tables and char == "▁":
         return None, 0x5F  # the built-in underscore is that same bottom row, and needs no teaching
+    if tables and char in GLYPHS:
+        return "own", char
     for number, name in tables:
         try:
             return number, char.encode(name)[0]
@@ -61,12 +73,18 @@ def cell(char, tables):
     return None
 
 
-def layout(text, charset):
-    """Exactly COLS cells of (table, byte)."""
+def layout(text, charset, art={}):
+    """Exactly COLS cells of (table, byte), or ("own", character or columns) for one of ours."""
     tables = [] if charset == "ascii" else TABLES
     cells = []
     for char in unicodedata.normalize("NFC", str(text)):
-        char = PLAIN.get(char, char)
+        if char in art:
+            try:
+                shape = columns(art[char])
+            except (IndexError, TypeError):
+                shape = bytes(5)
+            cells.append((None, 0x23) if not tables else (None, 0x5F) if shape == UNDERSCORE else ("own", shape))
+            continue
         found = cell(char, tables)
         if found:
             cells.append(found)
@@ -94,13 +112,14 @@ class Protocol:
     def brightness(self, level):
         return (b"\x1b*" if self.cd else b"\x1fX") + bytes([max(1, min(4, int(level)))])
 
-    def draw(self, before, after):
-        """Bytes that turn one picture (two rows of cells, or None) into another.
+    def draw(self, before, after, taught):
+        """Bytes that turn one picture (two rows of cells, or None) into another, and the character left taught.
 
-        Never teaches a character of our own: a display writes each to memory that wears out, and is busy for a tenth of a second."""
+        A display remembers a single character of ours at a time, but what is on the glass keeps its shape.
+        So each one is taught, drawn everywhere it goes, and then makes room for the next."""
         if self.cd:
             return b"".join(b"\x1bQ" + b"AB"[row:row + 1] + bytes(c for _, c in after[row]) + b"\r"
-                            for row in (0, 1) if not before or before[row] != after[row])
+                            for row in (0, 1) if not before or before[row] != after[row]), None
         def plain(row, x):
             return after[row][x][0] in (None, TABLES[0][0])
 
@@ -110,7 +129,7 @@ class Protocol:
             if row == other and 1 < y - x <= 4 and all(plain(row, z) for z in range(x, y + 1)):
                 changed += [(row, z) for z in range(x + 1, y)]
         changed.sort()
-        out, table, last = bytearray(), TABLES[0][0], None
+        out, table, last, own = bytearray(), TABLES[0][0], None, {}
 
         def move(row, x):
             nonlocal last
@@ -120,6 +139,9 @@ class Protocol:
 
         for row, x in changed:
             number, value = after[row][x]
+            if number == "own":
+                own.setdefault(value, []).append((row, x))
+                continue
             move(row, x)
             if number not in (None, table):
                 table = number
@@ -127,17 +149,29 @@ class Protocol:
             out.append(value)
         if table != TABLES[0][0]:
             out += b"\x1bt" + bytes([TABLES[0][0]])
-        return bytes(out)
+        if own:
+            out += b"\x1b%\x01"
+            for char in sorted(own, key=lambda c: c != taught):  # the one it still knows goes first
+                if char != taught:
+                    # ESC & 1 from to, a column count (undocumented for this family, but needed), the columns.
+                    out += b"\x1b&\x01" + bytes([SLOT, SLOT, 5]) + (char if isinstance(char, bytes) else GLYPHS[char])
+                    taught = char
+                for row, x in own[char]:
+                    move(row, x)
+                    out.append(SLOT)
+            out += b"\x1b%\x00"
+        return bytes(out), taught
 
 
 class Display:
     # Bytes a second it is trusted with. The line carries 960, but nothing says when the display falls behind (no
     # handshake, and the adapter's own buffer is invisible from here), so there is slack for it to catch up in.
     PACE = 480
+    TEACHING = 0.115  # seconds one character of ours keeps it busy: it goes to permanent memory
 
     def __init__(self, path, protocol, speed):
-        self.path, self.protocol, self.shown, self.level = path, protocol, None, None
-        self.redraw, self.seen = time.monotonic() + 15, set()
+        self.path, self.protocol, self.shown, self.level, self.taught = path, protocol, None, None, None
+        self.redraw, self.reteach, self.seen = time.monotonic() + 15, time.monotonic() + 600, set()
         self.sent, self.free, self.waiting = 0, 0.0, False  # when it will have dealt with what was sent
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
@@ -154,7 +188,7 @@ class Display:
             raise
 
     def write(self, data):
-        self.free = max(self.free, time.monotonic()) + len(data) / self.PACE
+        self.free = max(self.free, time.monotonic()) + len(data) / self.PACE + data.count(b"\x1b&") * self.TEACHING
         self.sent += len(data)
         deadline = time.monotonic() + 0.2  # at this pace there is always room, unless something is wrong
         while data:
@@ -163,7 +197,7 @@ class Display:
                 raise OSError(errno.ETIMEDOUT, "display stopped accepting data")
             data = data[os.write(self.fd, data):]
 
-    def show(self, lines, level):
+    def show(self, lines, level, art={}):
         """Draws, or leaves it for later when it is still busy: the newest picture then goes, not a queue of old ones."""
         self.seen.add(self.lines())
         self.waiting = time.monotonic() < self.free
@@ -172,14 +206,19 @@ class Display:
         # A full redraw now and then puts right whatever a knock or a glitch did to the picture.
         if time.monotonic() >= self.redraw:
             self.redraw = time.monotonic() + 15
-            self.shown = self.level = None
+            self.level = None
+            if time.monotonic() >= self.reteach:
+                self.reteach, self.shown, self.taught = time.monotonic() + 600, None, None
+            elif self.shown:  # ours stay as they are: each is a write to memory that wears out
+                self.shown = [[c if c[0] == "own" else None for c in row] for row in self.shown]
             self.write(self.protocol.modes())
         if level != self.level:
             self.write(self.protocol.brightness(level))
             self.level = level
-        picture = [layout(lines[row] if row < len(lines) else "", self.protocol.charset) for row in (0, 1)]
+        picture = [layout(lines[row] if row < len(lines) else "", self.protocol.charset, art) for row in (0, 1)]
         if picture != self.shown:
-            self.write(self.protocol.draw(self.shown, picture))
+            data, self.taught = self.protocol.draw(self.shown, picture, self.taught)
+            self.write(data)
             self.shown = picture
 
     def lines(self):
@@ -311,7 +350,7 @@ class Spectrum:
 
 
 TURNS = {n: [cmath.exp(-2j * math.pi * k / n) for k in range(n // 2)] for n in (2 ** i for i in range(1, 10))}
-LEVELS = " ▁▁▄▄▄██"
+LEVELS = " ▁▁▄▄▆▆█"  # only one of these needs teaching, and just once, which keeps the frames small
 
 
 class Agents:
@@ -473,7 +512,7 @@ def main():
                 continue
             try:
                 lines = screens[index] if index < len(screens) else ["", ""]
-                display.show(bars if lines == "spectrum" else lines, level)
+                display.show(bars if lines == "spectrum" else lines, level, frame.get("art") or {})
             except (OSError, termios.error) as e:
                 errors[path] = os.strerror(e.errno) if getattr(e, "errno", None) else str(e)
                 display.close()

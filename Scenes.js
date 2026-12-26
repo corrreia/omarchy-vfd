@@ -1,8 +1,9 @@
 .pragma library
 // Little films for when nothing is going on. Both displays are one stage of four lines, the upper two on one and the
 // lower two on the other. Four steps a second, and a film can be asked for any moment in between.
-// Only characters the displays have built in: teaching them new ones is slow and wears out their memory.
-var COLS = 20, LINES = 4
+// What moves is made of characters the displays have built in: they take in only nine new shapes a second, and each is a
+// write to memory that wears out. A picture stands still, so it may use shapes of its own.
+var COLS = 20, WIDTH = 119
 var LENGTH = 240   // steps in a film: a minute
 
 function stage() { return [0, 1, 2, 3].map(function() { return "                    ".split("") }) }
@@ -213,30 +214,40 @@ function shell(c, s) {
   if (t > done + 3) put(c, 0, 2, talk[1].slice(0, Math.floor((t - done - 3) * 2)))
 }
 
-// A picture of your own, rows of dots from picture.py, eight at most: two to a line. It puts itself together, and
-// goes past when it is wider than the displays. A low one visits each display in turn.
-function picture(c, s, dots) {
-  var wide = dots[0].length, low = dots.length <= 4, half = s % (LENGTH / 2), second = s >= LENGTH / 2
-  var top = low ? (second ? 4 : 0) + Math.floor((4 - dots.length) / 2) : Math.floor((8 - dots.length) / 2)
-  var left = wide <= COLS ? Math.floor((COLS - wide) / 2) : COLS - Math.floor(half / (LENGTH / 2) * (wide + COLS))
-  var shown = wide > COLS ? 2 : half < 90 ? half / 24 : (118 - half) / 14
-  function lit(x, y) { var row = dots[y - top]; return !!row && row.charAt(x - left) === "#" }
-  for (var line = 0; line < LINES; line++)
-    for (var x = 0; x < COLS; x++) {
-      var up = lit(x, 2 * line), down = lit(x, 2 * line + 1)
-      if ((up || down) && chance(x * 4 + line + (second ? 90 : 0)) < shown) c[line][x] = up && down ? "█" : up ? "▀" : "▄"
+// A picture of your own (rows of dots from picture.py) puts itself together character by character, and comes apart again.
+// A low one visits each display in turn; a tall one takes both, without counting the frame between them.
+function picture(c, s, dots, art) {
+  var lit = {}, known = {}, count = 0
+  var low = dots.length <= 16, half = s % (LENGTH / 2), second = s >= LENGTH / 2, left = Math.floor((WIDTH - dots[0].length) / 2)
+  var top = Math.floor(((low ? 16 : 32) - dots.length) / 2), shown = half < 100 ? half / 44 : (118 - half) / 16
+  for (var y = 0; y < dots.length; y++) {
+    var row = top + y + (low && second ? 16 : 0), l = Math.floor(row / 8), inside = row % 8
+    if (inside === 7) continue   // between two lines
+    for (var x = 0; x < dots[y].length; x++) {
+      if (dots[y].charAt(x) !== "#" || (left + x) % 6 === 5) continue   // the last: between two characters
+      var col = Math.floor((left + x) / 6), turn = low || second ? (second ? COLS - 1 - col : col) / COLS * 0.7 + chance(col * 4 + l) * 0.3 : chance(col * 4 + l + 9)
+      if (turn < shown) lit[l + ":" + col] = lit[l + ":" + col] || {}, lit[l + ":" + col][inside * 5 + (left + x) % 6] = true
     }
+  }
+  for (var cell in lit) {
+    var rows = [], at = cell.split(":")
+    for (var r = 0; r < 7; r++) { var line = ""; for (var d = 0; d < 5; d++) line += lit[cell][r * 5 + d] ? "#" : "."; rows.push(line) }
+    var key = rows.join("")
+    if (key.indexOf(".") < 0) { c[at[0]][at[1]] = "█"; continue }
+    if (!known[key]) { known[key] = String.fromCharCode(0xE100 + count++); art[known[key]] = rows }
+    c[at[0]][at[1]] = known[key]
+  }
 }
 
 var FILMS = { cat: cat, desk: desk, ball: ball, shell: shell, sea: sea, snow: snow }
 var NAMES = ["cat", "desk", "ball", "shell", "sea", "snow"]
 
 // Moment n, in steps, of one film, or of all of them in a row when it has no name. Another seed gives another visit
-// from the cat. Returns the two lines of either display.
+// from the cat. Returns { screens: [[line, line], [line, line]], art: { character: seven rows of dots } }.
 function play(n, name, dots, seed) {
-  var c = stage(), all = dots ? NAMES.concat("picture") : NAMES, which = all.indexOf(name) >= 0 ? name : all[Math.floor(n / LENGTH) % all.length]
-  if (which === "picture") picture(c, n % LENGTH, dots)
+  var c = stage(), art = {}, all = dots ? NAMES.concat("picture") : NAMES, which = all.indexOf(name) >= 0 ? name : all[Math.floor(n / LENGTH) % all.length]
+  if (which === "picture") picture(c, n % LENGTH, dots, art)
   else FILMS[which](c, n % LENGTH, (seed || 0) + Math.floor(n / LENGTH))
   var lines = c.map(function(row) { return row.join("") })
-  return [[lines[0], lines[1]], [lines[2], lines[3]]]
+  return { screens: [[lines[0], lines[1]], [lines[2], lines[3]]], art: art }
 }

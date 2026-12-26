@@ -197,14 +197,14 @@ BarWidget {
                     Text {
                       id: glyph
                       required property int index
-                      readonly property string wanted: root.service ? root.service.screens[display.index][line.index].charAt(index) : ""
-                      readonly property string character: Art.PLAIN[wanted] || wanted   // as it is on the glass
+                      readonly property string character: root.service ? root.service.screens[display.index][line.index].charAt(index) : ""
                       // Blocks are drawn, since the font's leave gaps in cells this wide.
-                      readonly property int block: "█▄▀▌▁".indexOf(character || " ")
+                      readonly property int block: "█▄▀▌".indexOf(character || " ")
+                      readonly property var art: Art.GLYPHS[character] || (root.service && root.service.art[character]) || null
                       textFormat: Text.PlainText
                       width: Math.floor((column.width - Style.space(28)) / 20)
                       horizontalAlignment: Text.AlignHCenter
-                      text: block < 0 ? character : " "
+                      text: block < 0 && !art ? character : " "
                       color: "#7dffe0"
                       font.family: Style.font.family
                       font.pixelSize: Style.font.subtitle
@@ -212,9 +212,31 @@ BarWidget {
                       Rectangle {
                         visible: glyph.block >= 0
                         width: (glyph.block === 3 ? 0.5 : 1) * (parent.width - 2)
-                        height: parent.height * (glyph.block === 4 ? 0.14 : glyph.block === 1 || glyph.block === 2 ? 0.5 : 1)
-                        y: glyph.block === 1 || glyph.block === 4 ? parent.height - height : 0
+                        height: parent.height * (glyph.block === 1 || glyph.block === 2 ? 0.5 : 1)
+                        y: glyph.block === 1 ? parent.height / 2 : 0
                         color: glyph.color
+                      }
+                      Loader {
+                        active: glyph.art !== null && root.popupOpen
+                        anchors.fill: parent
+                        anchors.rightMargin: 2
+                        sourceComponent: Component {
+                          Item {
+                            id: matrix
+                            Repeater {
+                              model: 35
+                              Rectangle {
+                                required property int index
+                                x: (index % 5) * matrix.width / 5
+                                y: Math.floor(index / 5) * matrix.height / 7
+                                width: matrix.width / 5
+                                height: matrix.height / 7
+                                color: glyph.color
+                                visible: glyph.art !== null && glyph.art[Math.floor(index / 5)].charAt(index % 5) === "#"
+                              }
+                            }
+                          }
+                        }
                       }
                     }
                   }

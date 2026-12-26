@@ -17,7 +17,6 @@ class Fake:
             elif s.cd and b[i:i+2] == b"\x1b\x11": i += 2
             elif s.cd and b[i:i+2] == b"\x1b_": i += 3
             elif s.cd and b[i:i+2] == b"\x1b*": s.bright = b[i+2]; i += 3
-            elif b[i:i+2] in (b"\x1b&", b"\x1b%"): raise AssertionError("a character of our own: that wears the display out")
             elif b[i:i+2] == b"\x1b%": own = b[i+2] == 1; i += 3
             elif b[i:i+2] == b"\x1b&": assert b[i+2] == 1 and b[i+3] == b[i+4] and b[i+5] == 5; slots = {b[i+3]: b[i+6:i+11]}; i += 11  # it only remembers one
             elif b[i:i+2] == b"\x1bt": table = s.NAMES[b[i+2]]; i += 3
@@ -31,29 +30,33 @@ class Fake:
                 if x == 20: x, y = 0, 1 - y
         return ["".join(r) for r in rows]
 
-sys.path.insert(0, root); import bridge; names = {}; assert len(bridge.PLAIN) > 40
+sys.path.insert(0, root); import bridge; names = {v: k for k, v in bridge.GLYPHS.items()}; assert len(bridge.GLYPHS) > 15  # wave pieces may look alike
 
 for proto in ("epson", "cd5220"):
     a, b = Fake(proto == "cd5220"), Fake(proto == "cd5220")
     p = subprocess.Popen([sys.executable, root + "/bridge.py", "--devices", a.path + "," + b.path, "--protocol", proto], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     def frame(s, n): p.stdin.write((json.dumps({"screens": s, "brightness": n}) + "\n").encode()); p.stdin.flush()
     pt = proto == "epson"
-    frame([["16:04:32", "TERÇA 23 MARÇO"], ["Ação – “olá” 日", "█▌♪▀■─ ãõÃÕ Åø ▁┌"]], 4)
-    want = [["16:04:32", "TERÇA 23 MARÇO"], ['Ação - "olá" ?', "█▌»▀■─ ãõÃÕ Åø _┌"]] if pt else [["16:04:32", "TERCA 23 MARCO"], ['Acao - "ola" ?', None]]
+    frame([["16:04:32", "TERÇA 23 MARÇO"], ["Ação – “olá” 日", "█▌♪▀■─ ãõÃÕ Åø ▁╭"]], 4)
+    want = [["16:04:32", "TERÇA 23 MARÇO"], ['Ação - "olá" ?', "█▌♪▀■─ ãõÃÕ Åø _╭"]] if pt else [["16:04:32", "TERCA 23 MARCO"], ['Acao - "ola" ?', None]]
     for fake, lines in zip((a, b), want):
         got = fake.pump()
         for g, w in zip(got, lines): assert w is None or g == w.ljust(20), (g, w)
     assert b.bright == 4
     n = len(a.buf); frame([["16:04:33", "TERÇA 23 MARÇO"], ["", ""]], 4); a.pump(); assert 0 < len(a.buf) - n <= 24, "only the changed line is sent"
     frame([["\x1b@\x0c bad", ""], ["", ""]], 1); assert a.pump()[0] == " @  bad".ljust(20), "control characters never reach the display"
-    if pt:
-        frame([["♪⏸✉⚠✓ ↓↑ ◉◔▣", "\ue000\ue001\ue005 ━● ≡┌┐"], ["", ""]], 1); assert a.pump(1.2) == ["»║»!√ v^ ■Θ■".ljust(20), "∙▄■ ═■ ≡┌┐".ljust(20)], a.pump()
+    if pt:  # far more shapes than the one it remembers
+        many = "".join(names[v] for v in list(names)[:40]); frame([[many[:20], many[20:]], ["", ""]], 1); assert a.pump(1.2) == [many[:20].replace("▁", "_"), many[20:].replace("▁", "_")]
+        time.sleep(4)  # learning those takes it a while, and it is left alone meanwhile
         # A flood: no more is sent than the display can take in, and the newest picture is not stuck behind old ones.
         n = len(a.buf); began = time.time()
         for i in range(60): frame([[("%02d" % i) * 10, ("%02d" % (99 - i)) * 10], ["", ""]], 1); time.sleep(.02)
         a.pump(.05); spent = time.time() - began; sent = len(a.buf) - n
         assert sent <= bridge.Display.PACE * spent + 60, ("sent", sent, "in", spent)
         assert a.pump(.15) == ["59" * 10, "40" * 10], "the last one, within a fifth of a second"
+    if pt:  # the redraw every so often leaves ours alone, and puts the rest right
+        frame([["♪ abc", ""], ["", ""]], 1); a.pump(1); n = len(a.buf); a.pump(16); again = a.buf[n:]
+        assert b"abc" in again and b"\x1b&" not in again, again
     p.stdin.close(); p.wait(5); assert a.pump() == [" " * 20] * 2, "cleared on exit"
     out = [json.loads(l) for l in p.stdout.read().decode().splitlines()]
     assert [d["ok"] for d in next(m for m in out if m["type"] == "status")["displays"]] == [True, True]
@@ -140,15 +143,15 @@ console.log("ok Vfd.js"); console.log(clock("16:04:32","quarta-feira",23,"dezemb
 '''
 films = open(root + "/Scenes.js").read().replace(".pragma library", "") + r'''
 const A=require("assert"),all=[],visited=new Set();let odd=0;
-function run(name,dots,seed,all){const lit=[0,0];for(let n=0;n<LENGTH;n+=.5){const p=play(n,name,dots,seed);p.forEach((d,k)=>{d.forEach(l=>A.equal(l.length,20));if(d.join("").trim())lit[k]++});all.push(p)}A(lit[0]>8&&lit[1]>8,name+" uses both displays "+seed+" "+lit)}
-for(const [name,dots] of NAMES.map(n=>[n]).concat([["picture",TALL],["picture",WIDE]]))run(name,dots,0,all);
-for(let seed=1;seed<41;seed++)run("cat",null,seed,all);
+function run(name,dots,seed){const lit=[0,0];for(let n=0;n<LENGTH;n+=.5){const p=play(n,name,dots,seed);p.screens.forEach((d,k)=>{d.forEach(l=>{A.equal(l.length,20);for(const c of l)if(c>="\ue100"&&c<"\uf000")A(p.art[c]&&name==="picture",name+n)});if(d.join("").trim())lit[k]++});all.push(p)}A(lit[0]>8&&lit[1]>8,name+" uses both displays "+seed+" "+lit)}
+for(const [name,dots] of NAMES.map(n=>[n]).concat([["picture",TALL],["picture",WIDE]]))run(name,dots,0);
+for(let seed=1;seed<41;seed++)run("cat",null,seed);
 for(let seed=0;seed<400;seed++){const v=visit(seed);let end=0;for(const [from,to] of v){A(from===end&&to>from);end=to}if(end>LENGTH)odd++;visited.add(v.map(a=>a[1]).join())}A(visited.size>390&&odd<12,"visits "+visited.size+" "+odd);
 A.deepEqual(play(LENGTH+3),play(3,NAMES[1]));process.stdout.write(JSON.stringify(all))'''
-import picture, tempfile as tf
+sys.path.insert(0, root); import picture, tempfile as tf
 with tf.TemporaryDirectory() as t:  # a made-up shape: a ring with a bar, as text and as pictures
     open(t + "/a.txt", "w").write("▄██████▄\n██    ██\n██ ██ ██\n▀██████▀\n"); ring = picture.read(t + "/a.txt")
-    assert len(ring) == 8 and len(ring[0]) <= 20 and "#" in ring[0], ring
+    assert len(ring) <= 31 and len(ring[0]) <= 119 and ring[0][0] == "." and ring[0][len(ring[0]) // 2] == "#", ring
     if picture.shutil.which("magick") or picture.shutil.which("convert"):
         import subprocess as sp; tool = picture.shutil.which("magick") or "convert"
         for i, (back, ink) in enumerate([("white", "black"), ("black", "white"), ("none", "red")]):
@@ -158,15 +161,16 @@ with tf.TemporaryDirectory() as t:  # a made-up shape: a ring with a bar, as tex
         open(t + "/a.bad", "w").write("junk")
         try: picture.read(t + bad); assert 0
         except ValueError: pass
-films = films.replace("const A=", "const TALL=%s,WIDE=%s;const A=" % (json.dumps(ring), json.dumps(["#" * 40, "#" + "." * 38 + "#", "#" * 40])), 1)
+WIDE = ["#" * 100 if y in (0, 11) else "##" + "." * 96 + "##" for y in range(12)]
+films = films.replace("const A=", "const TALL=%s,WIDE=%s;const A=" % (json.dumps(ring), json.dumps(WIDE)), 1)
 films = json.loads(subprocess.run(["node", "-e", films], check=True, capture_output=True, text=True).stdout)
-if __name__ == "__main__":  # what each display is sent
-    p = bridge.Protocol("epson", "auto"); slow = 0
+if __name__ == "__main__":  # what each display is sent: little text, and shapes of our own only for a picture, no faster than it learns them
+    p = bridge.Protocol("epson", "auto")
     for n in (0, 1):
-        shown, sizes = None, []
+        shown, taught, sizes, shapes = None, None, [], []
         for f in films:
-            for l in f[n]: assert "?" not in l.replace("?", "") and all(bridge.cell(bridge.PLAIN.get(c, c), bridge.TABLES) for c in l), l
-            picture_ = [bridge.layout(l, "auto") for l in f[n]]; sizes.append(len(p.draw(shown, picture_))); shown = picture_
-        rate = sum(sizes) / (len(films) / 8); slow = max(slow, sum(s > bridge.Display.PACE / 8 for s in sizes) / len(sizes)); assert rate < 200 and slow < .05, (rate, slow)
-    print("ok films", round(rate), "bytes/s,", round(slow * 100, 1), "% of pictures take longer than their turn")
+            picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][n]]; data, taught = p.draw(shown, picture_, taught); shown = picture_
+            shapes.append(data.count(b"\x1b&")); sizes.append(len(data)); assert f["art"] or not shapes[-1], f
+        assert sum(sizes) / (len(films) / 8) < 100 and max(sum(shapes[k:k + 80]) for k in range(len(shapes))) <= 90, max(sum(shapes[k:k + 80]) for k in range(len(shapes)))
+    assert bridge.layout("\ue100", "ascii", {"\ue100": ["#####"] * 7})[0] == (None, 0x23); print("ok films", round(sum(sizes) / (len(films) / 8)), "bytes/s,", sum(shapes), "shapes, all for the pictures")
 print(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)
