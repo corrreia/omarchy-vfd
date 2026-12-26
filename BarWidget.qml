@@ -200,7 +200,7 @@ BarWidget {
                       readonly property string character: root.service ? root.service.screens[display.index][line.index].charAt(index) : ""
                       // Blocks are drawn, since the font's leave gaps in cells this wide.
                       readonly property int block: "█▄▀▌".indexOf(character || " ")
-                      readonly property var art: Art.GLYPHS[character] || null
+                      readonly property var art: Art.GLYPHS[character] || (root.service && root.service.art[character]) || null
                       textFormat: Text.PlainText
                       width: Math.floor((column.width - Style.space(28)) / 20)
                       horizontalAlignment: Text.AlignHCenter
@@ -468,6 +468,31 @@ BarWidget {
               text: modelData ? strings.t("minutes").arg(modelData) : strings.t("never")
               selected: Number(root.value("idleMinutes")) === modelData
               onClicked: root.save("idleMinutes", modelData)
+            }
+          }
+        }
+        Setting {
+          label: strings.t("films")
+          Repeater {
+            model: [1, 2, 5, 0]
+            Choice {
+              required property int modelData
+              text: modelData ? strings.t("minutes").arg(modelData) : strings.t("never")
+              selected: Number(root.value("filmMinutes")) === modelData
+              onClicked: root.save("filmMinutes", modelData)
+            }
+          }
+        }
+        Hint { width: parent.width; text: strings.t("films.hint") }
+        Row {
+          spacing: Style.space(6)
+          Repeater {
+            model: root.service ? root.service.films : []
+            Choice {
+              required property string modelData
+              text: strings.t("film." + modelData)
+              selected: !!root.service && root.service.filming && root.service.filmName === modelData
+              onClicked: root.service.animate(modelData)
             }
           }
         }

@@ -132,4 +132,17 @@ const GA=ALL.concat("game");g=live({...music,game:true,gaming:true,agentsBusy:tr
 g=live({...music,game:true,gaming:true},300,"clock","auto",GA);A.deepEqual(Object.keys(g[1]),["game"]);A(Object.keys(live({...music,game:true},600,"clock","auto",GA)[1]).length>3);A(!("game" in live({...music,game:true,gaming:true},300,"clock","auto")[1]));A.equal(resolve("game",{}),"auto");
 console.log("ok Vfd.js"); console.log(clock("16:04:32","quarta-feira",23,"dezembro").concat(bigclock("16:28",true),bigclock("03:47",true),bigclock("19:56",true),graph("CPU",[5,10,30,60,80,100,70,40,20,55]),media({title:"Teardrop",artist:"Massive Attack",playing:true,position:83,length:330},0),system({cpu:12,ram:43,temp:54,gpu:31}),agents(L,W,0,72e4),agents(L,W,16,72e4),needs({name:"atlas",asks:"Bash command: npm test"},"",0)).map(l=>"|"+l+"|").join("\n"))
 '''
+films = open(root + "/Scenes.js").read().replace(".pragma library", "") + r'''
+const A=require("assert"),all=[];
+for(const name of NAMES){const lit=[0,0];for(let n=0;n<LENGTH;n+=.5){const p=play(n,name);p.screens.forEach((d,k)=>d.forEach(l=>{A.equal([...l].length,20);if(l.trim())lit[k]++;for(const c of l)A(c<="~"||c==="█"||p.art[c],name+n)}));all.push(p)}A(lit[0]>40&&lit[1]>40,name+" uses both displays")}
+A.deepEqual(play(LENGTH+3),play(3,NAMES[1]));process.stdout.write(JSON.stringify(all))'''
+films = json.loads(subprocess.run(["node", "-e", films], check=True, capture_output=True, text=True).stdout)
+if __name__ == "__main__":  # what each display is sent, and that following it leaves the right dots on the glass
+    p, slow = bridge.Protocol("epson", "auto"), 0
+    for n in (0, 1):
+        shown, taught = None, None; sizes = []
+        for f in films:
+            picture = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][n]]; data, taught = p.draw(shown, picture, taught); shown = picture; sizes.append(len(data))
+        rate = sum(sizes) / (len(films) / 8); assert rate < bridge.Display.PACE * .6, rate; slow = max(slow, sum(s > bridge.Display.PACE / 8 for s in sizes) / len(sizes))
+    assert slow < .35, slow; assert bridge.layout("\ue100", "ascii", {"\ue100": ["#####"] * 7})[0] == (None, 0x23); print("ok films", round(rate), "bytes/s,", round(slow * 100), "% of pictures take longer than their turn")
 print(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)

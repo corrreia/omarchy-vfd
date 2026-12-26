@@ -6,6 +6,7 @@ import Quickshell.Services.Pipewire
 import Quickshell.Hyprland
 import qs.Commons as Commons
 import "Vfd.js" as Vfd
+import "Scenes.js" as Scenes
 
 // One for the whole shell: decides what each display shows and feeds the serial bridge.
 Item {
@@ -19,7 +20,7 @@ Item {
 
   readonly property var defaults: ({
     enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "clock,bigclock,media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,song,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true, gameAuto: true, gameEvents: true,
-    musicBar: "wave", idleMinutes: 10,
+    musicBar: "wave", idleMinutes: 10, filmMinutes: 2,
     command: "", commandSeconds: 30, protocol: "epson", encoding: "auto", devices: ""
   })
   function setting(key) {
@@ -30,6 +31,7 @@ Item {
 
   // What the displays show, top one first: [[line, line], [line, line]]
   property var screens: [Vfd.blank(), Vfd.blank()]
+  property var art: ({})         // characters drawn for this picture only: { character: seven rows of dots }
   property var displays: []
   property var stats: ({})
   property var history: []       // CPU, newest last
@@ -259,18 +261,50 @@ Item {
   // Whatever goes wrong while working out a picture, the displays keep moving and "off" stays off.
   property string trouble: ""
   function render() {
-    tick++
+    if (!filming || (half = !half)) tick++   // twice the pictures while a film runs, but the rest keeps its pace
     try { compose() } catch (e) {
       if (trouble !== String(e)) console.warn("vfd:", e, e.stack)
       trouble = String(e) + " " + String(e.stack || "").split("\n")[0]
       banner = null
+      stopFilm()
       var clock = [Vfd.center(Qt.formatTime(new Date(), "HH:mm:ss")), ""]
       screens = [setting("enabled") && !idle ? clock : Vfd.blank(), Vfd.blank()]
       send([false, false])
     }
   }
+  // ---------------------------------------------------------------- little films, from Scenes.js
+  property bool half: false
+  property bool filming: false
+  property double filmFrom: 0
+  property double filmUntil: 0   // for one that was asked for
+  property string filmName: ""   // empty: all of them in turn
+  readonly property var films: Scenes.NAMES
+  // One minute of the film with this name, or of the next one. Again while it runs stops it.
+  function animate(name) {
+    if (filmUntil > Date.now() && (!name || name === filmName)) { stopFilm(); render(); return }
+    var next = films.indexOf(name) >= 0 ? name : films[(films.indexOf(lastFilm) + 1) % films.length]
+    filmName = lastFilm = next
+    filmFrom = Date.now()
+    filmUntil = filmFrom + Scenes.LENGTH * 250
+    render()
+  }
+  property string lastFilm: ""
+  function stopFilm() { filming = false; filmUntil = 0; filmName = "" }
+  // Nobody has touched anything for a while and there is nothing worth telling.
+  function quiet(now) {
+    return filmMonitor.enabled && filmMonitor.isIdle && !idle && !(player && player.isPlaying) && !games.game && !omarchy.recording && !banner && !waiting.length
+      && !agents.some(function(a) { return a.state === "working" }) && !(omarchy.reminders.length && omarchy.reminders[0].at - now / 1000 < 300)
+  }
+  function film(now) {
+    var asked = filmUntil > now, on = !identifying && setting("enabled") && !sessionLocked && (asked || quiet(now))
+    if (!on) { if (filming || filmUntil) stopFilm(); return null }
+    if (!asked && (!filming || filmName)) { filmName = ""; filmFrom = now - Math.floor(Math.random() * films.length) * Scenes.LENGTH * 250 }
+    filming = true
+    return Scenes.play(Math.max(0, Math.round((now - filmFrom) / 125) / 2), filmName)
+  }
+
   function compose() {
-    var now = new Date(), next, live = [false, false]
+    var now = new Date(), next, live = [false, false], scene = film(now.getTime())
     // Nobody at the desk: an agent that has waited ten minutes stops lighting the display.
     var asking = idle ? waiting.filter(function(a) { return now.getTime() / 1000 - a.since < 600 }) : waiting
     var asker = asking.length ? asking[Math.floor(tick / 60) % asking.length] : null
@@ -279,6 +313,11 @@ Item {
     if (identifying) next = [Vfd.text(["TOP", "1"], 0), Vfd.text(["BOTTOM", "2"], 0)]
     else if (!setting("enabled")) next = [Vfd.blank(), Vfd.blank()]
     else if (sessionLocked) next = [screenFor(setting("top") === "bigclock" ? "bigclock" : "clock", now), Vfd.blank()]   // nothing private on a locked desk
+    else if (scene) {
+      next = scene.screens
+      if (alarm) next[1] = alarm
+      if (banner) next[alarm ? 0 : 1] = Vfd.text(banner.lines, tick - banner.started)
+    }
     else if (idle && !banner) next = [Vfd.blank(), alarm || Vfd.blank()]
     else {
       var state = { playing: !!(player && player.isPlaying), hasMedia: !!player, hasCommand: commandLines.length > 0,
@@ -308,6 +347,8 @@ Item {
       if (banner) next[bannerAt] = Vfd.text(banner.lines, tick - banner.started)
       live = [0, 1].map(function(n) { return modes[n] === "spectrum" && n !== bannerAt && !(alarm && n === alarmAt) })
     }
+    var drawn = scene ? scene.art : {}
+    if (JSON.stringify(drawn) !== JSON.stringify(art)) art = drawn
     if (JSON.stringify(next) !== JSON.stringify(screens)) screens = next
     send(live)
   }
@@ -319,7 +360,7 @@ Item {
     var out = [live[0] ? "spectrum" : screens[0], live[1] ? "spectrum" : screens[1]]
     var order = setting("swap") && displays.length > 1 ? [out[1], out[0]] : out
     var level = sessionLocked ? 1 : Math.max(1, Math.min(4, Number(setting("brightness")) || 3))
-    var frame = JSON.stringify({ screens: order, brightness: level })
+    var frame = JSON.stringify({ screens: order, art: filming ? art : undefined, brightness: level })
     if (frame === lastSent) return
     lastSent = frame
     bridge.write(frame + "\n")
@@ -334,7 +375,7 @@ Item {
   }
   function identify() { identifying = true; identifyTimer.restart(); render() }
 
-  Timer { interval: 250; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.render() }
+  Timer { interval: root.filming ? 125 : 250; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.render() }
   Timer { id: identifyTimer; interval: 5000; onTriggered: root.identifying = false }
 
   // ---------------------------------------------------------------- serial
@@ -419,6 +460,13 @@ Item {
     respectInhibitors: true
   }
 
+  IdleMonitor {
+    id: filmMonitor
+    enabled: Number(root.setting("filmMinutes")) > 0
+    timeout: Math.max(1, Number(root.setting("filmMinutes")) || 2) * 60
+    respectInhibitors: true
+  }
+
   // omarchy-shell corrreia.vfd say "Dinner's ready"
   Commons.ShellIpc {
     target: "corrreia.vfd"
@@ -428,8 +476,13 @@ Item {
       return "ok"
     }
     function hook(name: string, detail: string): string { root.hook(name, detail); return "ok" }
+    function animate(name: string): string {
+      if (name && root.films.indexOf(name) < 0) return "one of: " + root.films.join(" ")
+      root.animate(name)
+      return "ok"
+    }
     function identify(): string { root.identify(); return "ok" }
     function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError,
-                              games: root.games, version: "2.4.0", health: root.health, trouble: root.trouble, log: root.bridgeLog }) }
+                              games: root.games, version: "2.5.0", health: root.health, trouble: root.trouble, log: root.bridgeLog }) }
   }
 }

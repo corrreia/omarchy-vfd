@@ -56,6 +56,14 @@ Each has its own switch: volume, a new song, theme, screen recording (with a run
 - Notifications are off until you switch them on. Their app and title then show; nothing is stored.
 - **Connect to Omarchy's hooks** puts a small file named `vfd` in `~/.config/omarchy/hooks/` for `post-boot`, `post-update`, `font-set` and `battery-low`. Switching it off takes them away again.
 
+## When nothing is going on
+
+![Two of the animations](images/films.gif)
+
+After two minutes without a key or the mouse, and with no music, game, busy agent or reminder about to go off, the two displays become one window for little films: a cat that jumps from one to the other, a tiling desktop having a busy minute, a ball, a terminal with opinions, fish and snow. Touch anything and they are gone. Watch one straight away from the panel's Settings, or give one a key in Hyprland with the command below.
+
+They are worked out dot by dot in `Scenes.js`, about eight pictures a second. A display remembers one character of ours at a time, but what is on the glass stays, so each changed character is taught, drawn and forgotten.
+
 Locked session: only a dim clock. Idle for 10 minutes: blank, which also spares the phosphor.
 
 ## What it reads
@@ -75,6 +83,7 @@ A 3D-printable case for two displays, one above the other, is in [`case/`](case/
 ## From a terminal
 
     omarchy-shell corrreia.vfd say "Dinner's ready"
+    omarchy-shell corrreia.vfd animate cat    # desk, ball, shell, sea, snow, or "" for the next one
     omarchy-shell corrreia.vfd identify
     omarchy-shell corrreia.vfd status
 

@@ -2,7 +2,8 @@
 """Owns the serial side of the VFD plugin. Standard library only.
 
 stdin   one JSON object a line: {"screens": [["top","bottom"], ...], "brightness": 1-4}
-        where a screen may be "spectrum" instead, which is drawn here to keep up with the sound
+        where a screen may be "spectrum" instead, which is drawn here to keep up with the sound,
+        and "art" may hold characters for this picture only: {"character": [seven rows of "#" and "."]}
 stdout  one JSON object a line: {"type": "status", ...} {"type": "stats", ...} and {"type": "agents", ...}
 
 Only PL-2303 adapters (USB vendor 067b) are opened unless --devices names paths, so it
@@ -31,19 +32,24 @@ def say(**message):
 TABLES = [(0, "cp437"), (3, "cp860"), (2, "cp850"), (5, "cp865"), (4, "cp863")]
 
 
+def columns(rows):
+    """Seven rows of dots as five column bytes."""
+    return bytes(sum((TOP_DOT >> y if TOP_DOT > 1 else 1 << y) for y in range(7) if rows[y][x] == "#") for x in range(5))
+
+
 def load_glyphs():
     """{character: five column bytes}, from the table the panel uses too."""
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Glyphs.js"), encoding="utf-8") as f:
             art = json.loads(f.read().split("var GLYPHS =", 1)[1])
-        return {char: bytes(sum((TOP_DOT >> y if TOP_DOT > 1 else 1 << y) for y in range(7) if rows[y][x] == "#")
-                            for x in range(5)) for char, rows in art.items()}
+        return {char: columns(rows) for char, rows in art.items()}
     except (OSError, ValueError, IndexError, AttributeError, TypeError):
         return {}
 
 
 # The bit that lights the top dot of a column. Seen upright on the displays.
 TOP_DOT = 64
+UNDERSCORE = bytes([TOP_DOT >> 6 if TOP_DOT > 1 else 64]) * 5
 GLYPHS = load_glyphs()
 SLOT = 0x2E  # the code ours borrow, one at a time; a full stop, should one ever get lost
 
@@ -66,11 +72,18 @@ def cell(char, tables):
     return None
 
 
-def layout(text, charset):
-    """Exactly COLS cells of (table, byte), or ("own", character) for one of ours."""
+def layout(text, charset, art={}):
+    """Exactly COLS cells of (table, byte), or ("own", character or columns) for one of ours."""
     tables = [] if charset == "ascii" else TABLES
     cells = []
     for char in unicodedata.normalize("NFC", str(text)):
+        if char in art:
+            try:
+                shape = columns(art[char])
+            except (IndexError, TypeError):
+                shape = bytes(5)
+            cells.append((None, 0x23) if not tables else (None, 0x5F) if shape == UNDERSCORE else ("own", shape))
+            continue
         found = cell(char, tables)
         if found:
             cells.append(found)
@@ -140,7 +153,7 @@ class Protocol:
             for char in sorted(own, key=lambda c: c != taught):  # the one it still knows goes first
                 if char != taught:
                     # ESC & 1 from to, a column count (undocumented for this family, but needed), the columns.
-                    out += b"\x1b&\x01" + bytes([SLOT, SLOT, 5]) + GLYPHS[char]
+                    out += b"\x1b&\x01" + bytes([SLOT, SLOT, 5]) + (char if isinstance(char, bytes) else GLYPHS[char])
                     taught = char
                 for row, x in own[char]:
                     move(row, x)
@@ -182,7 +195,7 @@ class Display:
                 raise OSError(errno.ETIMEDOUT, "display stopped accepting data")
             data = data[os.write(self.fd, data):]
 
-    def show(self, lines, level):
+    def show(self, lines, level, art={}):
         """Draws, or leaves it for later when it is still busy: the newest picture then goes, not a queue of old ones."""
         self.waiting = time.monotonic() < self.free
         if self.waiting:
@@ -195,7 +208,7 @@ class Display:
         if level != self.level:
             self.write(self.protocol.brightness(level))
             self.level = level
-        picture = [layout(lines[row] if row < len(lines) else "", self.protocol.charset) for row in (0, 1)]
+        picture = [layout(lines[row] if row < len(lines) else "", self.protocol.charset, art) for row in (0, 1)]
         if picture != self.shown:
             data, self.taught = self.protocol.draw(self.shown, picture, self.taught)
             self.write(data)
@@ -484,7 +497,7 @@ def main():
                 continue
             try:
                 lines = screens[index] if index < len(screens) else ["", ""]
-                display.show(bars if lines == "spectrum" else lines, level)
+                display.show(bars if lines == "spectrum" else lines, level, frame.get("art") or {})
             except (OSError, termios.error) as e:
                 errors[path] = os.strerror(e.errno) if getattr(e, "errno", None) else str(e)
                 display.close()
