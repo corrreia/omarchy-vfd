@@ -3,7 +3,8 @@
 
 stdin   one JSON object a line: {"screens": [["top","bottom"], ...], "brightness": 1-4}
         where a screen may be "spectrum" instead, which is drawn here to keep up with the sound,
-        and "art" may hold characters for this picture only: {"character": [seven rows of "#" and "."]}
+        and "art" may hold characters for this picture only: {"character": [seven rows of "#" and "."]};
+        "sets" then says which of them each display should know by now, nine at most
 stdout  one JSON object a line: {"type": "status", ...} {"type": "stats", ...} and {"type": "agents", ...}
 
 Only PL-2303 adapters (USB vendor 067b) are opened unless --devices names paths, so it
@@ -178,7 +179,10 @@ class Protocol:
         for row, x in changed:
             if after[row][x][0] == "own":
                 own.setdefault(after[row][x][1], []).append((row, x))
-        out += memory.prepare(list(own), together)  # before anything is drawn, so that it then shows all at once
+        # What is about to be needed comes last when this picture can do without it: then nobody sees the display busy.
+        later = memory.missing(together) and not memory.missing(own)
+        if not later:  # before anything is drawn, so that it then shows all at once
+            out += memory.prepare(list(own), together)
 
         def move(row, x):
             nonlocal last
@@ -209,6 +213,8 @@ class Protocol:
                     out.append(memory.code(shape))
                 left.remove(shape)
             out += b"\x1b%\x00"
+        if later:
+            out += memory.learn(list(together))
         return bytes(out)
 
 
@@ -246,7 +252,7 @@ class Display:
                 raise OSError(errno.ETIMEDOUT, "display stopped accepting data")
             data = data[os.write(self.fd, data):]
 
-    def show(self, lines, level, art={}):
+    def show(self, lines, level, art={}, known=""):
         """Draws, or leaves it for later when it is still busy: the newest picture then goes, not a queue of old ones."""
         self.seen.add(self.lines())
         self.waiting = time.monotonic() < self.free
@@ -265,9 +271,10 @@ class Display:
             self.write(self.protocol.brightness(level))
             self.level = level
         picture = [layout(lines[row] if row < len(lines) else "", self.protocol.charset, art) for row in (0, 1)]
-        if picture != self.shown:
+        together = [columns(art[c]) for c in known if c in art]
+        if picture != self.shown or self.memory.missing(together):
             before = self.memory.writes
-            data = self.protocol.draw(self.shown, picture, self.memory, [columns(rows) for rows in art.values()] if len(art) <= Memory.SIZE else ())
+            data = self.protocol.draw(self.shown, picture, self.memory, together)
             self.write(data, self.memory.writes - before)
             self.shown = picture
 
@@ -562,7 +569,8 @@ def main():
                 continue
             try:
                 lines = screens[index] if index < len(screens) else ["", ""]
-                display.show(bars if lines == "spectrum" else lines, level, frame.get("art") or {})
+                display.show(bars if lines == "spectrum" else lines, level, frame.get("art") or {},
+                             (frame.get("sets") or [""] * len(order))[index] if index < 2 else "")
             except (OSError, termios.error) as e:
                 errors[path] = os.strerror(e.errno) if getattr(e, "errno", None) else str(e)
                 display.close()

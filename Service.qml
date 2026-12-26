@@ -32,6 +32,7 @@ Item {
   // What the displays show, top one first: [[line, line], [line, line]]
   property var screens: [Vfd.blank(), Vfd.blank()]
   property var art: ({})         // characters drawn for this picture only: { character: seven rows of dots }
+  property var sets              // what a film wants either display to know: [characters, characters]
   property var displays: []
   property var stats: ({})
   property var history: []       // CPU, newest last
@@ -372,6 +373,7 @@ Item {
       if (banner) next[bannerAt] = Vfd.text(banner.lines, tick - banner.started)
       live = [0, 1].map(function(n) { return modes[n] === "spectrum" && n !== bannerAt && !(alarm && n === alarmAt) })
     }
+    sets = scene ? scene.sets : undefined
     var drawn = scene ? scene.art : {}
     if (JSON.stringify(drawn) !== JSON.stringify(art)) art = drawn
     if (JSON.stringify(next) !== JSON.stringify(screens)) screens = next
@@ -385,7 +387,7 @@ Item {
     var out = [live[0] ? "spectrum" : screens[0], live[1] ? "spectrum" : screens[1]]
     var order = setting("swap") && displays.length > 1 ? [out[1], out[0]] : out
     var level = sessionLocked ? 1 : Math.max(1, Math.min(4, Number(setting("brightness")) || 3))
-    var frame = JSON.stringify({ screens: order, art: filming ? art : undefined, brightness: level })
+    var frame = JSON.stringify({ screens: order, art: filming ? art : undefined, sets: filming && sets ? (order === out ? sets : [sets[1], sets[0]]) : undefined, brightness: level })
     if (frame === lastSent) return
     lastSent = frame
     bridge.write(frame + "\n")
@@ -509,6 +511,6 @@ Item {
     }
     function identify(): string { root.identify(); return "ok" }
     function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError,
-                              games: root.games, version: "2.11.0", health: root.health, trouble: root.trouble, picture: root.pictureError || (root.dots ? "ok" : ""), log: root.bridgeLog }) }
+                              games: root.games, version: "2.12.0", health: root.health, trouble: root.trouble, picture: root.pictureError || (root.dots ? "ok" : ""), log: root.bridgeLog }) }
   }
 }

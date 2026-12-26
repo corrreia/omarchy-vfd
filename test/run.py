@@ -149,7 +149,7 @@ const A=require("assert"),all=[],visited=new Set();let odd=0;
 function run(name,dots,seed){const lit=[0,0];for(let n=0;n<LENGTH;n+=.5){const p=play(n,name,dots,seed);p.screens.forEach((d,k)=>{d.forEach(l=>{A.equal(l.length,20);for(const c of l)if(c>="\ue100"&&c<"\uf000")A(p.art[c]&&(name==="picture"||name==="cat"),name+n)});if(d.join("").trim())lit[k]++});all.push(p)}A(lit[0]>8&&lit[1]>8,name+" uses both displays "+seed+" "+lit)}
 for(const [name,dots] of NAMES.map(n=>[n]).concat([["picture",TALL],["picture",LOW]]))run(name,dots,0);
 for(let seed=1;seed<41;seed++)run("cat",null,seed);
-for(let seed=0;seed<400;seed++){const v=visit(seed);let end=0;for(const [from,to] of v){A(from===end&&to>from);end=to}if(end>LENGTH)odd++;visited.add(v.map(a=>a[1]).join())}A(visited.size>390&&odd<12,"visits "+visited.size+" "+odd);
+for(let seed=0;seed<400;seed++){const v=visit(seed);let end=0;for(const [from,to] of v){A(from===end&&to>from);end=to}if(end>LENGTH)odd++;visited.add(v.map(a=>a[1]).join())}A(visited.size>390&&odd===0,"visits "+visited.size+" "+odd);
 A.deepEqual(play(LENGTH+3),play(3,NAMES[1]));process.stdout.write(JSON.stringify(all))'''
 sys.path.insert(0, root); import picture, tempfile as tf
 with tf.TemporaryDirectory() as t:  # a made-up shape: a ring with a bar, as text and as pictures
@@ -173,11 +173,22 @@ if __name__ == "__main__":  # what each display is sent: little text, and shapes
     for n in (0, 1):
         shown, sizes = None, []
         for f in films:
-            before = m.writes; picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][n]]; small = len(f["art"]) <= 9
-            sizes.append(len(p.draw(shown, picture_, m, [bridge.columns(v) for v in f["art"].values()] if small else ()))); shown = picture_
-            assert m.writes - before <= 9 or not small, m.writes - before; assert f["art"] or m.writes == before
-    cats = [f for f in films if len(f["art"]) == 9 and f["art"].get("\ue100") == ["#....", "##...", "###..", "#####", "##.##", "##.##", "#####"]]; m = bridge.Memory(); shown = None
-    for f in cats: picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][0]]; p.draw(shown, picture_, m, [bridge.columns(v) for v in f["art"].values()]); shown = picture_
-    assert m.writes == 9 and len(cats) > 9000, ("the cat's pieces are learnt once, for every visit the same way round", m.writes, len(cats))
+            before = m.writes; picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][n]]
+            sizes.append(len(p.draw(shown, picture_, m))); shown = picture_
+            assert f["art"] or m.writes == before
+    # The cat: whatever it needs is there before it shows, and a display only learns while nothing on it moves.
+    cats, writes = [f for f in films if f.get("sets")], [0, 0]; assert len(cats) == 41 * 480
+    for n in (0, 1):
+        m, shown, busy = bridge.Memory(), None, 0
+        for k, f in enumerate(cats):
+            picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][n]]; own = [c[1] for row in picture_ for c in row if c[0] == "own"]
+            changed = [c for a, b in zip(shown or picture_, picture_) for c, d in zip(b, a) if c != d]
+            assert not (busy > 0 and changed), ("moves while it learns", n, k % 480 / 2, k // 480)
+            before = m.writes; p.draw(shown, picture_, m, [bridge.columns(f["art"][c]) for c in f["sets"][n]]); shown = picture_; busy -= 1
+            if m.writes > before: busy = 8 * bridge.Display.TEACHING * (m.writes - before)
+            if k % 480 > 8: assert m.writes - before in (0, 8, 9), (m.writes - before, k)
+            assert len(f["sets"][n]) <= 9
+        writes[n] = round(m.writes / 41)
+    print("ok cat, shapes learnt a visit:", writes)
     assert bridge.layout("\ue100", "ascii", {"\ue100": ["#####"] * 7})[0] == (None, 0x23); print("ok films", round(sum(sizes) / (len(films) / 8)), "bytes/s")
 print(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)
