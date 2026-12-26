@@ -167,7 +167,8 @@ Item {
   // ---------------------------------------------------------------- the game, from games.py
   property var games: ({ game: null, links: {} })
   readonly property var gameWords: words({ dead: "game.dead", bomb: "game.bomb", blue: "game.blue", orange: "game.orange", over: "game.over", overtime: "game.overtime",
-      victory: "game.victory", defeat: "game.defeat", draw: "game.draw", roundWon: "game.roundWon", roundLost: "game.roundLost", kill: "game.kill", goal: "game.goal" })
+      victory: "game.victory", defeat: "game.defeat", draw: "game.draw", roundWon: "game.roundWon", roundLost: "game.roundLost", kill: "game.kill", goal: "game.goal",
+      fuel: "game.fuel", crew: "game.crew", lap: "game.lap", best: "game.best" })
   // Playing right now, not just left open behind something else.
   readonly property bool gaming: !!games.game && (!!games.game.match || !!(ToplevelManager.activeToplevel && ToplevelManager.activeToplevel.fullscreen))
   function updateGames(next) {

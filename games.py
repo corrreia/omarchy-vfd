@@ -7,14 +7,20 @@ stdin                nothing; it leaves when that closes
 
 It never looks inside a game. Counter-Strike 2 posts to us (Valve's Game State Integration) and Rocket League lets us
 listen (Psyonix's Stats API), both on this computer alone and both only once their own settings files ask for it.
+Dota 2 posts like Counter-Strike. War Thunder has a page of its own on this computer, the one behind "open map in
+browser", and Forza Horizon sends its dials wherever its settings say; those two need no file, so ON remembers the switch.
 Any other game just gets its name and how long it has been running.
 """
-import codecs, glob, http.server, json, os, re, secrets, select, socket, sys, threading, time
+import codecs, glob, http.client, http.server, json, os, re, secrets, select, socket, struct, sys, threading, time
 
 HOME = os.path.expanduser("~")
 PROC = "/proc"
-CS2, ROCKET = "730", "252950"
-PORT = 47730
+CS2, ROCKET, DOTA, THUNDER = "730", "252950", "570", "236390"
+PORT = 47730          # Counter-Strike 2 and Dota 2 post here
+FORZA_PORT = 47731    # to be typed into Forza Horizon's own settings
+THUNDER_PORT = 8111   # War Thunder's
+FORZA = re.compile(r"(?i)^forza horizon [456]\b")
+ON = ".local/state/omarchy-vfd/games"
 CFG = "gamestate_integration_omarchy_vfd.cfg"
 RATE = 4  # Rocket League updates a second; the displays change no faster
 HELPERS = re.compile(r"(?i)crash|launcher|helper|service|setup|install|redist|unins|webview|overlay|anticheat|battleye|"
@@ -50,6 +56,21 @@ def steam_name(app):
 
 def cs2_folders():
     return [p for a in libraries() for p in [a + "/common/Counter-Strike Global Offensive/game/csgo/cfg"] if os.path.isdir(p)]
+
+
+def dota_folders():
+    return [p for a in libraries() for p in [a + "/common/dota 2 beta/game/dota/cfg"] if os.path.isdir(p)]
+
+
+def posting():
+    """Where each game that posts to us looks for the file asking it to, and what it is asked for."""
+    counter = ("provider", "map", "round", "player_id", "player_state", "player_weapons", "player_match_stats")
+    return [(CS2, folder + "/" + CFG, counter) for folder in cs2_folders()] \
+        + [(DOTA, folder + "/gamestate_integration/" + CFG, ("provider", "map", "player", "hero")) for folder in dota_folders()]
+
+
+def switched_on():
+    return os.path.exists(os.path.join(HOME, ON))
 
 
 def rocket_files():
@@ -95,32 +116,48 @@ def setting(text, key, default):
     return float(found.group(1)) if found else default
 
 
-def token():
-    for folder in cs2_folders():
-        found = re.search(r'"token"\s+"([^"]+)"', read(os.path.join(folder, CFG)))
+def token(game=None):
+    for app, path, _ in posting():
+        found = game in (None, app) and re.search(r'"token"\s+"([^"]+)"', read(path))
         if found:
             return found.group(1)
     return ""
 
 
+def installed():
+    return [m for a in libraries() for f in glob.glob(glob.escape(a) + "/appmanifest_*.acf") for m in re.findall(r'"name"\s+"([^"]+)"', read(f))]
+
+
 def connected():
     """None when there is no such game here."""
-    cs2, rocket = cs2_folders(), rocket_files()
-    return {"cs2": bool(token()) if cs2 else None,
+    rocket, names = rocket_files(), installed()
+    return {"cs2": bool(token(CS2)) if cs2_folders() else None,
+            "dota": bool(token(DOTA)) if dota_folders() else None,
+            "thunder": switched_on() if "War Thunder" in names else None,
+            "forza": switched_on() if any(FORZA.match(n) for n in names) else None,
             "rocket": all(setting(read_ini(f)[0], "PacketSendRate", 0) > 0 for f in rocket) if rocket else None}
 
 
 def connect(on):
     key = token() or secrets.token_hex(16)  # before the file is opened, which empties it
-    for folder in cs2_folders():
-        path = os.path.join(folder, CFG)
+    mark = os.path.join(HOME, ON)
+    if on:
+        os.makedirs(os.path.dirname(mark), exist_ok=True)
+        open(mark, "w").close()
+    elif os.path.exists(mark):
+        os.remove(mark)
+        os.rmdir(os.path.dirname(mark))
+    for app, path, parts in posting():
         if on:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w") as f:
                 f.write('"omarchy-vfd"\n{\n  "uri" "http://127.0.0.1:%d"\n  "timeout" "1.0"\n  "buffer" "0.1"\n  "throttle" "0.25"\n'
                         '  "heartbeat" "5.0"\n  "auth"\n  {\n    "token" "%s"\n  }\n  "data"\n  {\n%s  }\n}\n' % (PORT, key,
-                        "".join('    "%s" "1"\n' % k for k in ("provider", "map", "round", "player_id", "player_state", "player_weapons", "player_match_stats"))))
+                        "".join('    "%s" "1"\n' % k for k in parts)))
         elif os.path.exists(path):
             os.remove(path)
+            if app == DOTA and not os.listdir(os.path.dirname(path)):
+                os.rmdir(os.path.dirname(path))
     for path in rocket_files():
         text, encoding = read_ini(path)
         if not encoding:
@@ -166,6 +203,8 @@ def running():
             if app.isdigit() and app != "0":
                 return {"id": app, "name": steam_name(app) or "Steam", "since": started(pid)}
         first, exe = args[0], args[0].replace("\\", "/").rpartition("/")[2]
+        if exe == "aces" and "warthunder" in first.lower().replace(" ", ""):  # its own launcher, without Steam
+            return {"id": THUNDER, "name": "War Thunder", "since": started(pid)}
         if exe in ("java", "javaw") and any("minecraft" in a.lower() for a in args):
             others.append((10 ** 12, "minecraft", "Minecraft", pid))
         elif exe == "retroarch":
@@ -215,9 +254,23 @@ class Counter:
                     ct=number(part(world, "team_ct").get("score")), t=number(part(world, "team_t").get("score")))
 
 
-def listen_cs2(news, secret):
-    counter = Counter()
+class Dota:
+    def take(self, post):
+        world, player, hero = (post.get(k) if isinstance(post.get(k), dict) else {} for k in ("map", "player", "hero"))
+        prefix, _, state = str(world.get("game_state", "")).lower().partition("dota_gamerules_state_")
+        if prefix or not state or player.get("activity") == "menu":
+            return None
+        match = {"game": "dota", "state": state[:30], "clock": number(world.get("clock_time")), "radiant": number(world.get("radiant_score")),
+                 "dire": number(world.get("dire_score")), "winner": str(world.get("win_team", ""))[:10], "paused": world.get("paused") is True}
+        if "kills" in player:  # watching a match, the players come sorted by team instead, and none is us
+            match.update(team=str(player.get("team_name", ""))[:10], kills=number(player.get("kills")), deaths=number(player.get("deaths")),
+                         assists=number(player.get("assists")), gold=number(player.get("gold")), streak=number(player.get("kill_streak")),
+                         level=number(hero.get("level")), health=number(hero.get("health_percent")), alive=hero.get("alive") is not False,
+                         respawn=number(hero.get("respawn_seconds")))
+        return match
 
+
+def listen_posts(news, secret, counter):
     class Handler(http.server.BaseHTTPRequestHandler):
         timeout = 10
 
@@ -293,6 +346,83 @@ def split_stream(text):
         text = text[end:]
 
 
+# ---------------------------------------------------------------- War Thunder and Forza Horizon
+def thunder(state, dials):
+    """What its page tells, in the few numbers there is room for. Which ones there are depends on the vehicle."""
+    if dials.get("valid") is not True:
+        return None
+    army, kind = str(dials.get("army", "")), re.sub(r"^.*/", "", str(dials.get("type", "")))
+    match = {"game": "thunder", "name": kind.replace("_", " ").upper()[:30]}
+    if state.get("valid") is True and "H, m" in state and army != "tank":
+        full = number(state.get("Mfuel0, kg"))
+        return dict(match, kind="air", speed=number(state.get("IAS, km/h")), height=number(state.get("H, m")), climb=number(state.get("Vy, m/s")),
+                    fuel=round(100 * number(state.get("Mfuel, kg")) / full) if full > 0 else -1)
+    return dict(match, kind="ground", speed=abs(number(dials.get("speed"))), crew=number(dials.get("crew_current"), -1), crews=number(dials.get("crew_total"), -1))
+
+
+def listen_thunder(news):
+    going = [True]
+
+    def ask(what):
+        link = http.client.HTTPConnection("127.0.0.1", THUNDER_PORT, timeout=2)
+        try:
+            link.request("GET", what)
+            found = json.loads(link.getresponse().read(200000))
+            return found if isinstance(found, dict) else {}
+        finally:
+            link.close()
+
+    def loop():
+        while going[0]:
+            try:
+                news(thunder(ask("/state"), ask("/indicators")))
+                time.sleep(0.5)
+            except (OSError, ValueError, http.client.HTTPException):
+                news(None)
+                time.sleep(3)
+    threading.Thread(target=loop, daemon=True).start()
+    return lambda: going.__setitem__(0, False)
+
+
+def forza(packet):
+    """The 324 bytes of Forza Horizon's Data Out: little-endian, and laid out as its makers document."""
+    if len(packet) != 324 or struct.unpack_from("<i", packet, 0)[0] != 1:  # 0 in menus, and while paused
+        return None
+    most, now = struct.unpack_from("<f4xf", packet, 8)
+    speed, best, last = (struct.unpack_from("<f", packet, at)[0] for at in (256, 296, 300))
+    clock, lap, place = struct.unpack_from("<fHB", packet, 308)
+    if not all(abs(v) < 1e6 for v in (most, now, speed, best, last, clock)):
+        return None
+    return {"game": "forza", "speed": round(abs(speed) * 3.6), "revs": round(20 * now / most) / 20 if most > 0 else 0, "gear": packet[319],
+            "place": place, "lap": lap, "clock": int(clock), "best": round(best, 1), "last": round(last, 1)}
+
+
+def listen_forza(news):
+    going, link = [True], socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        link.bind(("127.0.0.1", FORZA_PORT))
+    except OSError:
+        link.close()
+        raise
+    link.settimeout(1)
+
+    def loop():
+        due = 0.0
+        while going[0]:
+            try:
+                packet = link.recv(2048)
+            except TimeoutError:
+                continue
+            except OSError:
+                break
+            if time.monotonic() >= due:  # it sends one a frame
+                due = time.monotonic() + 0.25
+                news(forza(packet))
+        link.close()
+    threading.Thread(target=loop, daemon=True).start()
+    return lambda: going.__setitem__(0, False)
+
+
 def listen_rocket(news, port):
     going, rocket = [True], Rocket(steam_ids())
 
@@ -350,15 +480,20 @@ def main():
             next_look, found = now + 3, running()
             if (found or {}).get("id") != (game or {}).get("id"):
                 game = found
-            wanted = game["id"] if game and (game["id"] == CS2 and links.get("cs2") or game["id"] == ROCKET and links.get("rocket")) else None
+            kind = {CS2: "cs2", ROCKET: "rocket", DOTA: "dota", THUNDER: "thunder"}.get(game["id"], "forza" if FORZA.match(game["name"]) else None) if game else None
+            wanted = kind if links.get(kind) or kind == "thunder" and switched_on() else None
             if wanted != listening:
                 if stop:
                     stop()
                 stop, listening, match[0] = None, None, None
                 try:
-                    if wanted == CS2:
-                        stop = listen_cs2(news, token())
-                    elif wanted == ROCKET:
+                    if wanted in ("cs2", "dota"):
+                        stop = listen_posts(news, token(game["id"]), Counter() if wanted == "cs2" else Dota())
+                    elif wanted == "thunder":
+                        stop = listen_thunder(news)
+                    elif wanted == "forza":
+                        stop = listen_forza(news)
+                    elif wanted == "rocket":
                         stop = listen_rocket(news, int(setting("\n".join(read_ini(f)[0] for f in rocket_files()), "Port", 49123)))
                     listening = wanted
                 except OSError:
