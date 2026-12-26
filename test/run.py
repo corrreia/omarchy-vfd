@@ -53,6 +53,9 @@ for proto in ("epson", "cd5220"):
         a.pump(.05); spent = time.time() - began; sent = len(a.buf) - n
         assert sent <= bridge.Display.PACE * spent + 60, ("sent", sent, "in", spent)
         assert a.pump(.15) == ["59" * 10, "40" * 10], "the last one, within a fifth of a second"
+    p.stdin.write(b'{"screens": [["a", ""], ["", ""]], "brightness": 1, "pace": 99999}\n'); p.stdin.flush(); a.pump(.2); n = len(a.buf); began = time.time()
+    for i in range(100): p.stdin.write((json.dumps({"screens": [[("%02d" % i) * 10, ("%02d" % (99 - i)) * 10], ["", ""]], "brightness": 1, "pace": 99999}) + "\n").encode()); p.stdin.flush(); time.sleep(.02)
+    a.pump(.05); assert bridge.Display.PACE * (time.time() - began) < len(a.buf) - n <= bridge.Display.MOST * (time.time() - began) + 60, "faster when told to, never past the most"
     p.stdin.close(); p.wait(5); assert a.pump() == [" " * 20] * 2, "cleared on exit"
     out = [json.loads(l) for l in p.stdout.read().decode().splitlines()]
     assert [d["ok"] for d in next(m for m in out if m["type"] == "status")["displays"]] == [True, True]
@@ -135,7 +138,22 @@ console.log("ok Vfd.js"); console.log(clock("16:04:32","quarta-feira",23,"dezemb
 films = open(root + "/Scenes.js").read().replace(".pragma library", "") + r'''
 const A=require("assert"),all=[];
 for(const name of NAMES){const lit=[0,0];for(let n=0;n<LENGTH;n+=.5){const p=play(n,name);p.screens.forEach((d,k)=>d.forEach(l=>{A.equal([...l].length,20);if(l.trim())lit[k]++;for(const c of l)A(c<="~"||c==="█"||p.art[c],name+n)}));all.push(p)}A(lit[0]>40&&lit[1]>40,name+" uses both displays")}
-A.deepEqual(play(LENGTH+3),play(3,NAMES[1]));process.stdout.write(JSON.stringify(all))'''
+A.deepEqual(play(LENGTH+3),play(3,NAMES[1]));const visited=new Set();for(let seed=0;seed<400;seed++){const v=visit(seed),lit=[0,0];visited.add(v.length+':'+v.map(a=>a[1]).join());let end=0;for(const [from,to] of v){A(from===end&&to>from);end=to}A(end>LENGTH-30&&end<=LENGTH,seed+' ends at '+end);if(seed<40)for(let n=0;n<LENGTH;n+=.5){const p=play(n,'cat',null,seed);p.screens.forEach((d,k)=>{if(d.join('').trim())lit[k]++});all.push(p)}if(seed<40)A(lit[0]>10&&lit[1]>10,seed+' '+lit)}A(visited.size>390);process.stdout.write(JSON.stringify(all))'''
+sys.path.insert(0, root); import picture, tempfile as tf
+with tf.TemporaryDirectory() as t:  # a made-up shape: a ring with a bar, as text and as pictures
+    open(t + "/a.txt", "w").write("▄██████▄\n██    ██\n██ ██ ██\n▀██████▀\n"); ring = picture.read(t + "/a.txt")
+    assert len(ring) <= 31 and len(ring[0]) <= 119 and ring[0][0] == "." and ring[0][len(ring[0]) // 2] == "#", ring
+    if picture.shutil.which("magick") or picture.shutil.which("convert"):
+        import subprocess as sp; tool = picture.shutil.which("magick") or "convert"
+        for i, (back, ink) in enumerate([("white", "black"), ("black", "white"), ("none", "red")]):
+            sp.run([tool, "-size", "300x200", "xc:" + back, "-fill", ink, "-draw", "rectangle 50,50 99,149", "-draw", "rectangle 200,50 249,149", t + "/%d.png" % i], check=True)
+            got = picture.read(t + "/%d.png" % i); mid = got[len(got) // 2]; assert mid[0] == mid[-1] == "#" and mid[len(mid) // 2] == ".", (back, got)
+    for bad in ("/none.png", "/a.bad"):
+        open(t + "/a.bad", "w").write("junk")
+        try: picture.read(t + bad); assert 0
+        except ValueError: pass
+WIDE = ["#" * 100 if y in (0, 11) else "##" + "." * 96 + "##" for y in range(12)]
+films = films.replace("const A=", "const TALL=%s,WIDE=%s;const A=" % (json.dumps(ring), json.dumps(WIDE))).replace("for(const name of NAMES){", "for(const [name,dots] of NAMES.map(n=>[n]).concat([['picture',TALL],['picture',WIDE]])){").replace("play(n,name)", "play(n,name,dots)")
 films = json.loads(subprocess.run(["node", "-e", films], check=True, capture_output=True, text=True).stdout)
 if __name__ == "__main__":  # what each display is sent, and that following it leaves the right dots on the glass
     p, slow = bridge.Protocol("epson", "auto"), 0

@@ -9,12 +9,13 @@ var FLOORS = [15, 49]                                            // the lowest d
 var LENGTH = 240                                                 // steps in a film: a minute
 
 var CAT = {
+  // Few characters change as it walks: the tail stays level with the back, out of the upper line, and the body is plain.
   walk: [[
-    "............#...#", "............##.##", "#...........#####", "#...........#.#.#", "#...........#####", "##..........#####",
-    ".################", ".##############..", ".##############..", ".##############..", ".##.##....##.##..", ".#...#....#...#..", ".#...#....#...#.."
+    "............#...#", "............##.##", "............#####", "............#.#.#", "............#####", "#...........#####",
+    "#################", ".################", "..###############", "..#############..", "..##.##...##.##..", "..#...#...#...#..", "..#...#...#...#.."
   ], [
-    "............#...#", "............##.##", ".#..........#####", "#...........#.#.#", "#...........#####", "##..........#####",
-    ".################", ".##############..", ".##############..", ".##############..", "...##......##....", "...##......##....", "...##......##...."
+    "............#...#", "............##.##", "............#####", "............#.#.#", "............#####", "#...........#####",
+    "#################", ".################", "..###############", "..#############..", "...####....####..", "....##......##...", "....##......##..."
   ]],
   sit: [[
     ".#...#.......", ".##.##.......", ".#####.......", ".#.#.#.......", ".#####.......", "..####.......", "..#####......", "..######.....",
@@ -51,28 +52,111 @@ function draw(c, sprite, x, y) {
 // The same "random" number for the same question, so that a film can be worked out from any step.
 function chance(n) { var v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v) }
 
-// Strolls along the top, sits down, jumps to the display below, turns round and falls asleep; its Zs float back up.
-function cat(c, s) {
-  function put(pose, frame, x, floor, left) {
+// The cat makes up its mind as it goes: a seed gives one whole visit, and the next seed another.
+var MOUSE = ["...##.", ".#####", "######", "#....."], ASKS = [".##.", "#..#", "..#.", "....", "..#."], STARTLED = ["#", "#", "#", ".", "#"]
+var visits = {}
+function visit(seed) {
+  if (visits[seed]) return visits[seed]
+  var acts = [], at = 0, asked = 0, x, level = 0, left, last = "", napped = false, hunted = false, jumps = 0
+  function any() { return chance(seed * 97.3 + asked++) }
+  function add(steps, paint) { acts.push([at, at + steps, paint]); at += steps }
+  function put(c, pose, frame, x, floor, left) {
     var sprite = CAT[pose][frame % CAT[pose].length]
     draw(c, left ? mirror(sprite) : sprite, x, floor - sprite.length + 1)
   }
-  if (s < 34) return put("walk", s >> 1, -17 + 2 * s, FLOORS[0])
-  if (s < 56) return put("sit", s % 9 < 2 ? 1 : 0, 51, FLOORS[0])
-  if (s < 70) return put("walk", s >> 1, 51 + 2 * (s - 56), FLOORS[0])
-  if (s < 78) { var j = s - 70; return put("leap", 0, 79 + 2 * j, FLOORS[0] - 5 * j + 1.32 * j * j) }
-  if (s < 84) return put("sit", 0, 95, FLOORS[1])
-  if (s < 110) return put("walk", s >> 1, 95 - 2 * (s - 84), FLOORS[1], true)
-  if (s < 208) {
-    put("sleep", s >> 3, 43, FLOORS[1], true)
-    for (var n = 0; n < 3; n++) {
-      var age = s - 118 - 22 * n
-      if (age >= 0) { age %= 66; draw(c, Z, 38 - age / 8 + 2 * Math.sin(age / 5), 36 - age * 0.75) }
-    }
-    return
+  function go(to, speed) {
+    var from = x, floor = FLOORS[level], back = to < from, steps = Math.max(1, Math.ceil(Math.abs(to - from) / speed))
+    add(steps, function(c, t) { put(c, "walk", Math.floor(t * speed / 4), from + (back ? -1 : 1) * Math.min(Math.abs(to - from), t * speed), floor, back) })
+    x = to
+    left = back
   }
-  if (s < 214) return put("sit", 0, 43, FLOORS[1])
-  put("walk", s >> 1, 43 - 2.4 * (s - 214), FLOORS[1], true)
+  function sit(steps, extra) {
+    var here = x + 2, floor = FLOORS[level], side = left
+    add(steps, function(c, t) { put(c, "sit", t % 9 < 2 ? 1 : 0, here, floor, side); if (extra) extra(c, t, here, floor) })
+  }
+  function jump() {
+    var from = x, start = FLOORS[level], end = FLOORS[1 - level]
+    if (x > 78) left = true
+    else if (x < 24) left = false
+    var side = left
+    add(8, function(c, t) { var u = t / 8; put(c, "leap", 0, from + (side ? -20 : 20) * u, start + (end - start) * u - 28 * u * (1 - u), side) })
+    x += left ? -20 : 20
+    level = 1 - level
+    jumps++
+  }
+  var tricks = {
+    stroll: function() { var to = 4 + any() * 94; go(Math.abs(to - x) < 20 ? (x > 50 ? x - 30 : x + 30) : to, any() < 0.3 ? 3.2 : 2) },
+    look: function() { sit(6 + any() * 8); left = !left; sit(5); left = !left; sit(6) },
+    jump: jump,
+    // Round and round after its own tail, then too dizzy to stand.
+    tail: function() {
+      var here = x, floor = FLOORS[level], turns = 14 + 2 * Math.floor(any() * 5)
+      add(turns, function(c, t) { var way = Math.floor(t / 2) % 2; put(c, "walk", Math.floor(t), here + (way ? -2 : 2), floor, way === 1) })
+      sit(10, function(c, t, x, floor) { for (var i = 0; i < 3; i++) dot(c, x + 4 + 6 * Math.cos(t / 2 + i * 2.1), floor - 14 + 1.5 * Math.sin(t / 2 + i * 2.1)) })
+    },
+    // Something gives it a fright: straight up in the air.
+    fright: function() {
+      sit(6)
+      var here = x, floor = FLOORS[level], side = left
+      add(7, function(c, t) { put(c, "leap", 0, here, floor - 28 * (t / 7) * (1 - t / 7), side); draw(c, STARTLED, side ? here + 20 : here - 4, floor - 11) })
+      go(left ? Math.min(98, x + 34) : Math.max(4, x - 34), 4)
+    },
+    // The mouse gets away, and then goes by on the other display.
+    hunt: function() {
+      hunted = true
+      var way = x < 50, floor = FLOORS[level], other = FLOORS[1 - level], from = x, end = way ? 98 : 4
+      function mouse(c, x, floor, left) { draw(c, left ? mirror(MOUSE) : MOUSE, x, floor - 3) }
+      left = !way
+      sit(5)
+      var begun = at
+      go(end, 3.4)
+      acts[acts.length - 1][2] = (function(paint) { return function(c, t) { paint(c, t); mouse(c, (way ? from + 21 : from - 10) + (way ? 3.6 : -3.6) * t, floor, !way) } })(acts[acts.length - 1][2])
+      sit(10, function(c, t, x, floor) { draw(c, ASKS, way ? x - 6 : x + 14, floor - 12) })
+      left = !left
+      sit(38, function(c, t) { mouse(c, way ? WIDTH - 3.4 * t : -6 + 3.4 * t, other, way) })
+    },
+    // Out at one side, in at the other, on the other display.
+    portal: function() {
+      var out = x > 50
+      go(out ? WIDTH + 2 : -19, 2.6)
+      level = 1 - level
+      x = out ? -19 : WIDTH + 2
+      go(out ? 12 + any() * 30 : 88 - any() * 30, 2)
+    },
+    nap: function() {
+      napped = true
+      var here = x, floor = FLOORS[level], side = left, steps = 44 + Math.floor(any() * 24)
+      add(steps, function(c, t) {
+        put(c, "sleep", Math.floor(t / 8), here, floor, side)
+        for (var n = 0; n < 2; n++) { var age = t - 8 - 20 * n; if (age >= 0) draw(c, Z, here + (side ? -5 : 18) + 2 * Math.sin(age / 5), floor - 13 - age * 0.75) }
+      })
+      sit(5)
+    }
+  }
+  level = any() < 0.5 ? 0 : 1
+  left = any() < 0.5
+  x = left ? WIDTH + 2 : -19
+  go(left ? 90 - any() * 40 : 10 + any() * 40, 2)
+  while (at < LENGTH - 36) {
+    var room = LENGTH - 26 - at, bag = ["stroll", "stroll", "jump", "jump", "look", "tail", "fright"]
+    if (room > 75 && !napped) bag.push("nap")
+    if (room > 90 && !hunted) bag.push("hunt", "hunt", "hunt")
+    if (room > 70) bag.push("portal")
+    var trick = !jumps && at > 45 ? "jump" : bag[Math.floor(any() * bag.length)]
+    if (trick === last || (trick === "look" && last === "nap")) continue
+    if (at + (trick === "tail" ? 34 : trick === "fright" || trick === "look" ? 26 : trick === "stroll" ? 48 : 8) > LENGTH - 24) trick = last === "jump" ? "" : "jump"
+    if (!trick) break
+    tricks[last = trick]()
+  }
+  var home = x < 50 ? -19 : WIDTH + 2
+  if (at < LENGTH - 30) sit(LENGTH - 26 - at)
+  go(home, Math.max(2, Math.abs(home - x) / Math.max(1, LENGTH - 1 - at)))
+  visits = {}
+  return visits[seed] = acts
+}
+function cat(c, s, seed) {
+  var acts = visit(seed)
+  for (var i = 0; i < acts.length; i++) if (s >= acts[i][0] && s < acts[i][1]) return acts[i][2](c, s - acts[i][0])
 }
 
 // One ball, both displays: it drops through the gap, bounces back up through it, and gets a kick when it tires.
@@ -170,10 +254,39 @@ function shell(c, s) {
 var FILMS = { cat: cat, desk: desk, ball: ball, shell: shell, sea: sea, snow: snow }
 var NAMES = ["cat", "desk", "ball", "shell", "sea", "snow"]
 
-// Moment n, in steps, of one film, or of all of them in a row when it has no name: { screens: [[line, line], [line, line]], art: { character: seven rows of dots } }.
-function play(n, name) {
+// A picture of your own (rows of dots from picture.py) puts itself together character by character, and comes apart again.
+// A low one visits each display in turn; a tall one takes both, without counting the frame between them.
+function picture(c, s, dots) {
+  var low = dots.length <= 16, half = s % (LENGTH / 2), second = s >= LENGTH / 2, left = Math.floor((WIDTH - dots[0].length) / 2)
+  var top = Math.floor(((low ? 16 : 32) - dots.length) / 2), shown = half < 100 ? half / 36 : (118 - half) / 16
+  for (var y = 0; y < dots.length; y++) {
+    var row = top + y + (low && second ? 16 : 0), l = Math.floor(row / 8), inside = row % 8
+    if (inside === 7) continue   // between two lines
+    for (var x = 0; x < dots[y].length; x++) {
+      if (dots[y].charAt(x) !== "#") continue
+      var col = Math.floor((left + x) / 6), turn = low || second ? (second ? COLS - 1 - col : col) / COLS * 0.7 + chance(col * 4 + l) * 0.3 : chance(col * 4 + l + 9)
+      if (turn < shown) dot(c, left + x, TOPS[l] + inside)
+    }
+  }
+}
+
+// How much can a display take in? The upper one gets as many new shapes as the pace allows, the lower one next to nothing,
+// and both count seconds. While they count together, the upper one keeps up.
+function test(c, s) {
+  var picture = Math.floor(s * 2), count = String(Math.floor(s / 4))
+  for (var col = 6; col < 14; col++)
+    for (var y = 0; y < 7; y++) for (var x = 0; x < 5; x++) if (chance(picture * 281 + col * 35 + y * 5 + x) < 0.5) dot(c, col * 6 + x, y)
+  c.text[1] = c.text[3] = "         " + (count.length < 2 ? "0" : "") + count
+}
+
+// Moment n, in steps, of one film, or of all of them in a row when it has no name.
+// Another seed gives another visit from the cat. { screens: [[line, line], [line, line]], art: { character: seven rows of dots } }.
+function play(n, name, dots, seed) {
   var c = canvas(), art = {}, known = {}, count = 0, lines = []
-  FILMS[FILMS[name] ? name : NAMES[Math.floor(n / LENGTH) % NAMES.length]](c, n % LENGTH)
+  var all = dots ? NAMES.concat("picture") : NAMES, which = all.indexOf(name) >= 0 ? name : all[Math.floor(n / LENGTH) % all.length]
+  if (name === "test") test(c, n % LENGTH)
+  else if (which === "picture") picture(c, n % LENGTH, dots)
+  else FILMS[which](c, n % LENGTH, (seed || 0) + Math.floor(n / LENGTH))
   for (var l = 0; l < 4; l++) {
     var line = ""
     if (c.text[l] !== undefined) { lines.push((c.text[l] + "                    ").slice(0, COLS)); continue }

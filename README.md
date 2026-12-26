@@ -60,7 +60,13 @@ Each has its own switch: volume, a new song, theme, screen recording (with a run
 
 ![Two of the animations](images/films.gif)
 
-After two minutes without a key or the mouse, and with no music, game, busy agent or reminder about to go off, the two displays become one window for little films: a cat that jumps from one to the other, a tiling desktop having a busy minute, a ball, a terminal with opinions, fish and snow. Touch anything and they are gone. Watch one straight away from the panel's Settings, or give one a key in Hyprland with the command below.
+After two minutes without a key or the mouse, and with no music, game, busy agent or reminder about to go off, the two displays become one window for little films: a cat that does something else on every visit (it jumps between them, chases a mouse or its own tail, naps, gets a fright), a tiling desktop having a busy minute, a ball, a terminal with opinions, fish and snow. Touch anything and they are gone. Watch one straight away from the panel's Settings, or give one a key in Hyprland with the command below.
+
+**A picture of your own** can join them: any image, or a text file drawn with blocks. It is turned into dots, puts itself together and comes apart again. Simple shapes with few details work best; `python3 picture.py FILE --show` shows how it will look.
+
+    omarchy bar set corrreia.vfd picture ~/Pictures/mine.png
+
+**Speed**, in the panel, is the most a display is ever sent, in bytes a second (the line itself carries 960). More makes the busy films smoother. Its test loads the top display and leaves the bottom one alone while both count seconds: raise it until they stop counting together, then go one back.
 
 They are worked out dot by dot in `Scenes.js`, about eight pictures a second. A display remembers one character of ours at a time, but what is on the glass stays, so each changed character is taught, drawn and forgotten.
 
@@ -83,7 +89,7 @@ A 3D-printable case for two displays, one above the other, is in [`case/`](case/
 ## From a terminal
 
     omarchy-shell corrreia.vfd say "Dinner's ready"
-    omarchy-shell corrreia.vfd animate cat    # desk, ball, shell, sea, snow, or "" for the next one
+    omarchy-shell corrreia.vfd animate cat    # desk, ball, shell, sea, snow, picture, "" for the next one, or stop
     omarchy-shell corrreia.vfd identify
     omarchy-shell corrreia.vfd status
 

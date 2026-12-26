@@ -472,6 +472,24 @@ BarWidget {
           }
         }
         Setting {
+          label: strings.t("speed")
+          Repeater {
+            model: [480, 640, 800, 900]
+            Choice {
+              required property int modelData
+              text: String(modelData)
+              selected: Number(root.value("pace")) === modelData
+              onClicked: root.save("pace", modelData)
+            }
+          }
+          Choice {
+            text: strings.t("speed.test")
+            selected: !!root.service && root.service.filming && root.service.filmName === "test"
+            onClicked: if (root.service) root.service.animate("test")
+          }
+        }
+        Hint { width: parent.width; text: strings.t("speed.hint") }
+        Setting {
           label: strings.t("films")
           Repeater {
             model: [1, 2, 5, 0]
@@ -498,6 +516,12 @@ BarWidget {
         }
         Row {
           spacing: Style.space(6)
+          Choice {
+            visible: !!root.service && root.service.filming
+            text: "■ " + strings.t("film.stop")
+            selected: true
+            onClicked: root.service.halt()
+          }
           Choice {
             visible: !!(root.service && root.service.displays.length > 1)
             text: strings.t("swap")

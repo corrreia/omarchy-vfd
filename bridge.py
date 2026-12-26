@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Owns the serial side of the VFD plugin. Standard library only.
 
-stdin   one JSON object a line: {"screens": [["top","bottom"], ...], "brightness": 1-4}
+stdin   one JSON object a line: {"screens": [["top","bottom"], ...], "brightness": 1-4, "pace": bytes a second}
         where a screen may be "spectrum" instead, which is drawn here to keep up with the sound,
         and "art" may hold characters for this picture only: {"character": [seven rows of "#" and "."]}
 stdout  one JSON object a line: {"type": "status", ...} {"type": "stats", ...} and {"type": "agents", ...}
@@ -165,7 +165,7 @@ class Protocol:
 class Display:
     # Bytes a second it is trusted with. The line carries 960, but nothing says when the display falls behind (no
     # handshake, and the adapter's own buffer is invisible from here), so there is slack for it to catch up in.
-    PACE = 480
+    PACE, LEAST, MOST = 480, 240, 900  # to start with, and how far it may be set: past the line's own speed it could only jam
 
     def __init__(self, path, protocol, speed):
         self.path, self.protocol, self.shown, self.level, self.taught = path, protocol, None, None, None
@@ -497,6 +497,7 @@ def main():
                 continue
             try:
                 lines = screens[index] if index < len(screens) else ["", ""]
+                display.PACE = max(Display.LEAST, min(Display.MOST, int(frame.get("pace") or Display.PACE)))
                 display.show(bars if lines == "spectrum" else lines, level, frame.get("art") or {})
             except (OSError, termios.error) as e:
                 errors[path] = os.strerror(e.errno) if getattr(e, "errno", None) else str(e)

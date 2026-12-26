@@ -20,7 +20,7 @@ Item {
 
   readonly property var defaults: ({
     enabled: true, top: "clock", bottom: "auto", rotateSeconds: 10, smart: "clock,bigclock,media,spectrum,agents,system,network,reminder,limits,weather,omarchy,command", events: "volume,song,theme,recording,reminder,limits,system", swap: false, brightness: 3, notifications: false, agentAlerts: true, agentQuestion: true, agentFinished: true, gameAuto: true, gameEvents: true,
-    musicBar: "wave", idleMinutes: 10, filmMinutes: 2,
+    musicBar: "wave", idleMinutes: 10, filmMinutes: 2, picture: "", pace: 640,
     command: "", commandSeconds: 30, protocol: "epson", encoding: "auto", devices: ""
   })
   function setting(key) {
@@ -278,29 +278,53 @@ Item {
   property double filmFrom: 0
   property double filmUntil: 0   // for one that was asked for
   property string filmName: ""   // empty: all of them in turn
-  readonly property var films: Scenes.NAMES
+  readonly property var films: dots ? Scenes.NAMES.concat("picture") : Scenes.NAMES
+  // A picture of your own, turned into dots by picture.py.
+  property var dots: null
+  property string pictureError: ""
+  readonly property string pictureFile: String(setting("picture"))
+  onPictureFileChanged: loadPicture()
+  function loadPicture() {
+    if (pictureProc.running) { pictureProc.again = true; return }
+    pictureError = ""
+    if (!pictureFile) { dots = null; return }
+    pictureProc.command = ["timeout", "30", "python3", here("picture.py"), pictureFile]
+    pictureProc.running = true
+  }
+  Process {
+    id: pictureProc
+    property bool again: false
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: { try { root.dots = JSON.parse(text) } catch (e) { root.dots = null } } }
+    stderr: SplitParser { onRead: function(line) { root.pictureError = line } }
+    onExited: if (again) { again = false; root.loadPicture() }
+  }
   // One minute of the film with this name, or of the next one. Again while it runs stops it.
   function animate(name) {
-    if (filmUntil > Date.now() && (!name || name === filmName)) { stopFilm(); render(); return }
-    var next = films.indexOf(name) >= 0 ? name : films[(films.indexOf(lastFilm) + 1) % films.length]
+    if (filming && (!name || name === filmName)) { halt(); return }
+    var next = name === "test" || films.indexOf(name) >= 0 ? name : films[(films.indexOf(lastFilm) + 1) % films.length]
     filmName = lastFilm = next
     filmFrom = Date.now()
+    filmSeed = Math.floor(Math.random() * 100000)
     filmUntil = filmFrom + Scenes.LENGTH * 250
     render()
   }
   property string lastFilm: ""
+  property int filmSeed: 0
+  // Stopped by hand: none starts by itself for a while either.
+  property double heldUntil: 0
+  function halt() { stopFilm(); heldUntil = Date.now() + 600000; render() }
   function stopFilm() { filming = false; filmUntil = 0; filmName = "" }
   // Nobody has touched anything for a while and there is nothing worth telling.
   function quiet(now) {
-    return filmMonitor.enabled && filmMonitor.isIdle && !idle && !(player && player.isPlaying) && !games.game && !omarchy.recording && !banner && !waiting.length
+    return now > heldUntil && filmMonitor.enabled && filmMonitor.isIdle && !idle && !(player && player.isPlaying) && !games.game && !omarchy.recording && !banner && !waiting.length
       && !agents.some(function(a) { return a.state === "working" }) && !(omarchy.reminders.length && omarchy.reminders[0].at - now / 1000 < 300)
   }
   function film(now) {
     var asked = filmUntil > now, on = !identifying && setting("enabled") && !sessionLocked && (asked || quiet(now))
     if (!on) { if (filming || filmUntil) stopFilm(); return null }
-    if (!asked && (!filming || filmName)) { filmName = ""; filmFrom = now - Math.floor(Math.random() * films.length) * Scenes.LENGTH * 250 }
+    if (!asked && (!filming || filmName)) { filmName = ""; filmSeed = Math.floor(Math.random() * 100000); filmFrom = now - Math.floor(Math.random() * films.length) * Scenes.LENGTH * 250 }
     filming = true
-    return Scenes.play(Math.max(0, Math.round((now - filmFrom) / 125) / 2), filmName)
+    return Scenes.play(Math.max(0, Math.round((now - filmFrom) / 125) / 2), filmName, dots, filmSeed)
   }
 
   function compose() {
@@ -360,7 +384,7 @@ Item {
     var out = [live[0] ? "spectrum" : screens[0], live[1] ? "spectrum" : screens[1]]
     var order = setting("swap") && displays.length > 1 ? [out[1], out[0]] : out
     var level = sessionLocked ? 1 : Math.max(1, Math.min(4, Number(setting("brightness")) || 3))
-    var frame = JSON.stringify({ screens: order, art: filming ? art : undefined, brightness: level })
+    var frame = JSON.stringify({ screens: order, art: filming ? art : undefined, brightness: level, pace: Number(setting("pace")) || defaults.pace })
     if (frame === lastSent) return
     lastSent = frame
     bridge.write(frame + "\n")
@@ -477,12 +501,13 @@ Item {
     }
     function hook(name: string, detail: string): string { root.hook(name, detail); return "ok" }
     function animate(name: string): string {
-      if (name && root.films.indexOf(name) < 0) return "one of: " + root.films.join(" ")
+      if (name === "stop") { root.halt(); return "ok" }
+      if (name && name !== "test" && root.films.indexOf(name) < 0) return "one of: " + root.films.join(" ") + " test stop"
       root.animate(name)
       return "ok"
     }
     function identify(): string { root.identify(); return "ok" }
     function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError,
-                              games: root.games, version: "2.5.0", health: root.health, trouble: root.trouble, log: root.bridgeLog }) }
+                              games: root.games, version: "2.6.0", health: root.health, trouble: root.trouble, picture: root.pictureError || (root.dots ? "ok" : ""), log: root.bridgeLog }) }
   }
 }
