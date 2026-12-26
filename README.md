@@ -61,7 +61,7 @@ Each has its own switch: volume, a new song, theme, screen recording (with a run
 
 ![Two of the animations](images/films.gif)
 
-After two minutes without a key or the mouse, and with no music, game, busy agent or reminder about to go off, the two displays become one window for little films: a cat that does something else on every visit (it walks about, sits, jumps from one to the other, naps), a tiling desktop having a busy minute, a ball, a terminal with opinions, fish and snow. Touch anything and they are gone. Watch one straight away under **Try an animation** in the panel's Settings, or give one a key in Hyprland with the command below.
+After two minutes without a key or the mouse, and with no music, game, busy agent or reminder about to go off, the two displays become one window for little films: a cat that does something else on every visit (it walks about, sits, jumps from one to the other, naps), a tiling desktop having a busy minute, a ball, a terminal with opinions, fish and snow. Touch anything and they are gone. They also run while the session is locked, dimmed, where nothing else but the clock is shown. Watch one straight away under **Try an animation** in the panel's Settings, or give one a key in Hyprland with the command below.
 
 **A picture of your own** can join them: any image, or a text file drawn with blocks. It is turned into dots, puts itself together and comes apart again. Simple shapes with few details work best; `python3 picture.py FILE --show` shows how it will look.
 
@@ -69,7 +69,7 @@ After two minutes without a key or the mouse, and with no music, game, busy agen
 
 They are written in `Scenes.js`. A display holds nine shapes of our own at a time and is slow to learn them, so while the cat is on one, the other learns what it needs next, and the one it is on learns only while it sits still.
 
-Locked session: only a dim clock. Idle for 10 minutes: blank, which also spares the phosphor.
+Locked session: only a dim clock, or the films. Idle for 10 minutes, locked or not: blank, which also spares the phosphor.
 
 ## What it reads
 

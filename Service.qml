@@ -318,15 +318,17 @@ Item {
   function stopFilm() { filming = false; filmUntil = 0; filmName = "" }
   // Nobody has touched anything for a while and there is nothing worth telling.
   function quiet(now) {
-    return now > heldUntil && filmMonitor.enabled && filmMonitor.isIdle && !idle && !(player && player.isPlaying) && !games.game && !omarchy.recording && !banner && !waiting.length
+    if (now < heldUntil || !filmMonitor.enabled || !filmMonitor.isIdle || idle || omarchy.recording) return false
+    if (sessionLocked) return true   // there is only the clock to give way
+    return !(player && player.isPlaying) && !games.game && !banner && !waiting.length
       && !agents.some(function(a) { return a.state === "working" }) && !(omarchy.reminders.length && omarchy.reminders[0].at - now / 1000 < 300)
   }
   function film(now) {
-    var asked = filmUntil > now, on = !identifying && setting("enabled") && !sessionLocked && (asked || quiet(now))
+    var asked = filmUntil > now, on = !identifying && setting("enabled") && (asked || quiet(now))
     if (!on) { if (filming || filmUntil) stopFilm(); return null }
     if (!asked && (!filming || filmName)) { filmName = ""; filmSeed = Math.floor(Math.random() * 100000); filmFrom = now - Math.floor(Math.random() * films.length) * Scenes.LENGTH * 250 }
     filming = true
-    return Scenes.play(Math.max(0, Math.round((now - filmFrom) / 125) / 2), filmName, dots, filmSeed)
+    return Scenes.play(Math.max(0, Math.round((now - filmFrom) / 125) / 2), filmName, sessionLocked ? null : dots, filmSeed)   // your own picture is nobody else's business
   }
 
   function compose() {
@@ -338,12 +340,12 @@ Item {
     if (banner && now.getTime() > banner.until) banner = null
     if (identifying) next = [Vfd.text(["TOP", "1"], 0), Vfd.text(["BOTTOM", "2"], 0)]
     else if (!setting("enabled")) next = [Vfd.blank(), Vfd.blank()]
-    else if (sessionLocked) next = [screenFor(setting("top") === "bigclock" ? "bigclock" : "clock", now), Vfd.blank()]   // nothing private on a locked desk
     else if (scene) {
       next = scene.screens
-      if (alarm) next[1] = alarm
-      if (banner) next[alarm ? 0 : 1] = Vfd.text(banner.lines, tick - banner.started)
+      if (alarm && !sessionLocked) next[1] = alarm
+      if (banner && !sessionLocked) next[alarm ? 0 : 1] = Vfd.text(banner.lines, tick - banner.started)
     }
+    else if (sessionLocked) next = [idle ? Vfd.blank() : screenFor(setting("top") === "bigclock" ? "bigclock" : "clock", now), Vfd.blank()]   // nothing private on a locked desk
     else if (idle && !banner) next = [Vfd.blank(), alarm || Vfd.blank()]
     else {
       var state = { playing: !!(player && player.isPlaying), hasMedia: !!player, hasCommand: commandLines.length > 0,
@@ -511,6 +513,6 @@ Item {
     }
     function identify(): string { root.identify(); return "ok" }
     function status(): string { return JSON.stringify({ displays: root.displays, screens: root.screens, agents: root.agents, omarchy: root.omarchy, error: root.bridgeError,
-                              games: root.games, version: "2.12.0", health: root.health, trouble: root.trouble, picture: root.pictureError || (root.dots ? "ok" : ""), log: root.bridgeLog }) }
+                              games: root.games, version: "2.13.0", health: root.health, trouble: root.trouble, picture: root.pictureError || (root.dots ? "ok" : ""), log: root.bridgeLog }) }
   }
 }
