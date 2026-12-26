@@ -176,8 +176,8 @@ if __name__ == "__main__":  # what each display is sent: little text, and shapes
             before = m.writes; picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][n]]; small = len(f["art"]) <= 9
             sizes.append(len(p.draw(shown, picture_, m, [bridge.columns(v) for v in f["art"].values()] if small else ()))); shown = picture_
             assert m.writes - before <= 9 or not small, m.writes - before; assert f["art"] or m.writes == before
-    cats = [f for f in films if f["art"].get("\ue104", [""])[-1] == "..##." and "\ue108" in f["art"]]; m = bridge.Memory(); shown = None
+    cats = [f for f in films if len(f["art"]) == 9 and f["art"].get("\ue100") == ["#....", "##...", "###..", "#####", "##.##", "##.##", "#####"]]; m = bridge.Memory(); shown = None
     for f in cats: picture_ = [bridge.layout(l, "auto", f["art"]) for l in f["screens"][0]]; p.draw(shown, picture_, m, [bridge.columns(v) for v in f["art"].values()]); shown = picture_
-    assert m.writes == 9 and len(cats) > 19000, ("the cat's pieces are learnt once, for every visit", m.writes, len(cats))
+    assert m.writes == 9 and len(cats) > 9000, ("the cat's pieces are learnt once, for every visit the same way round", m.writes, len(cats))
     assert bridge.layout("\ue100", "ascii", {"\ue100": ["#####"] * 7})[0] == (None, 0x23); print("ok films", round(sum(sizes) / (len(films) / 8)), "bytes/s")
 print(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)
